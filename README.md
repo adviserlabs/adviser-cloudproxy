@@ -17,7 +17,7 @@ pip install -r requirements.txt
 
 # Set up skypilot
 conda activate sky # May or may not need
-cd private skypilot
+cd private_skypilot
 pip install -e ".[aws]"
 pip install -e ".[azure]"
 
