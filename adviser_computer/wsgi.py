@@ -1,5 +1,5 @@
 """
-WSGI config for skypilot_proxy project.
+WSGI config for adviser_computer project.
 
 It exposes the WSGI callable as a module-level variable named ``application``.
 
@@ -11,6 +11,6 @@ import os
 
 from django.core.wsgi import get_wsgi_application
 
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "skypilot_proxy.settings")
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "adviser_computer.settings")
 
 application = get_wsgi_application()
