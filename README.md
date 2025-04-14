@@ -6,7 +6,7 @@
 
 ### Installation Steps
 ```bash
-git clone --recurse-submodules git@github.com:adviserlabs/skypilot-proxy.git
+git clone --recurse-submodules git@github.com:adviserlabs/adviser-computer.git
 # Git pull along with submodules
 git submodule update --init --recursive
 
