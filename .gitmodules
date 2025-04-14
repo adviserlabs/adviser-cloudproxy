@@ -1,0 +1,3 @@
+[submodule "private_skypilot"]
+	path = private_skypilot
+	url = git@github.com:adviserlabs/private_skypilot.git
