@@ -1,5 +1,3 @@
-
-
 ## Setup Instructions
 
 ### Prerequisites
@@ -7,9 +5,22 @@
 - pip (Python package manager)
 
 ### Installation Steps
+```bash
+git clone --recurse-submodules git@github.com:adviserlabs/skypilot-proxy.git
+# Git pull along with submodules
+git submodule update --init --recursive
 
-1. Clone the repository
-1. `python -m venv venv # First time only` 
-1. `source venv/bin/activate`
-1. `pip install -r requirements.txt`
-1. `python manage.py runserver`
+# Set up Django
+python -m venv venv  # First time only
+source venv/bin/activate
+pip install -r requirements.txt
+
+# Set up skypilot
+conda activate sky # May or may not need
+cd private skypilot
+pip install -e ".[aws]"
+pip install -e ".[azure]"
+
+# Run server
+python3 manage.py runserver
+```
