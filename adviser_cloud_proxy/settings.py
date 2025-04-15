@@ -11,7 +11,7 @@ https://docs.djangoproject.com/en/4.1/ref/settings/
 """
 
 from pathlib import Path
-
+import os
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -41,6 +41,15 @@ INSTALLED_APPS = [
     "api",
 ]
 
+# Add Django REST Framework and JWT settings
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'api.authentication.JWTAuthentication',  # Custom JWT auth class
+    ],
+    'DEFAULT_PERMISSION_CLASSES': [
+        'rest_framework.permissions.IsAuthenticated',
+    ],
+}
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -52,6 +61,9 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = "adviser_cloud_proxy.urls"
+
+AUTH0_ISSUER = os.getenv("ISSUER_BASE_URL")
+AUTH0_AUDIENCE = os.getenv("AUDIENCE")
 
 TEMPLATES = [
     {
