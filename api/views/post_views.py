@@ -10,7 +10,9 @@ class PostListView(APIView):
 
     def post(self, request):
         data = request.data
+        user_id = request.user.id
         return Response({
             "message": "Post created",
-            "data": data
+            "data": data,
+            "user_id": user_id
         })
