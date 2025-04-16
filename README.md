@@ -20,7 +20,7 @@ ISSUER_BASE_URL=https://adviserlabs.us.auth0.com/
 
 ### Installation Steps
 ```bash
-git clone --recurse-submodules git@github.com:adviserlabs/adviser-computer.git
+git clone --recurse-submodules git@github.com:adviserlabs/adviser-cloudproxy.git
 # Git pull along with submodules
 git submodule update --init --recursive
 
