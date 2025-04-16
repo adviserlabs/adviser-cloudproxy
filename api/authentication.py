@@ -3,6 +3,7 @@ import requests
 from jose import jwt
 from django.conf import settings
 from rest_framework import authentication, exceptions
+from .utils.logger import LoggerSingleton
 
 class JWTUser:
     def __init__(self, payload):
@@ -39,9 +40,6 @@ class JWTAuthentication(authentication.BaseAuthentication):
             raise exceptions.AuthenticationFailed(f'Unable to parse token: {str(e)}')
 
     def decode_jwt(self, token):
-        print("Expected audience:", settings.AUTH0_AUDIENCE)
-        print("Expected issuer:", settings.AUTH0_ISSUER)
-        print("Decoded token claims:", jwt.get_unverified_claims(token))
 
         try:
             # Fetch the public key from Auth0 to verify the JWT
@@ -93,9 +91,6 @@ class JWTAuthentication(authentication.BaseAuthentication):
         except Exception as e:
             raise exceptions.AuthenticationFailed(f'Unable to parse token: {str(e)}')
             try:
-                print("Expected audience:", settings.AUTH0_AUDIENCE)
-                print("Expected issuer:", settings.AUTH0_ISSUER)
-                print("Decoded token claims:", jwt.get_unverified_claims(token))
                 # Fetch the public key from Auth0 to verify the JWT
                 header = jwt.get_unverified_header(token)
                 rsa_key = {}
@@ -107,7 +102,6 @@ class JWTAuthentication(authentication.BaseAuthentication):
                 try:
                     response = requests.get(f"{settings.AUTH0_ISSUER}/.well-known/jwks.json")
                     jwks = response.json()
-                    print("JWKS:", jwks)
 
                     for key in jwks['keys']:
                         if key['kid'] == header['kid']:
