@@ -2,6 +2,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
+from django.http import StreamingHttpResponse
 from ..serializers import ClusterCreateSerializer
 from ..utils.logger import LoggerSingleton
 from ..utils.pool_runner import run_with_env_to_file_cluster_create
@@ -12,6 +13,7 @@ import os
 from django.core.files.storage import default_storage
 from django.core.files.base import ContentFile
 from ..utils.constants import WORK_DIR_UPLOADS_DIR
+import subprocess
 
 class ClusterCreateView(APIView):
     permission_classes = [IsAuthenticated]
@@ -40,11 +42,23 @@ class ClusterCreateView(APIView):
                         "AWS_SECRET_ACCESS_KEY": cluster_info["aws_credentials"]["aws_secret_access_key"],
                         "AWS_SESSION_TOKEN": cluster_info["aws_credentials"]["aws_session_token"]
                         }
+            def log_stream():
+                process = subprocess.Popen(
+                    ["python3", "-u", "api/utils/cluster_create_worker.py",
+                    cluster_info["setup"], cluster_info["work_dir"], 
+                    cluster_info["cloud"], cluster_info["instance_type"],
+                    cluster_info["region"], cluster_info["cluster_name"]],
+                    env={**os.environ, **env_vars},
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    bufsize=1
+                )
+                for line in process.stdout:
+                    yield f"{line.strip()}\n\n"
+            
             # Submit to the global pool
-            future = process_pool.executor.submit(run_with_env_to_file_cluster_create, env_vars, output_file, cluster_info)
-            future.result()
-            return Response({
-                "message": f"Task started",
-                "log_file": output_file,
-            }, status=status.HTTP_202_ACCEPTED)
+            # future = process_pool.executor.submit(run_with_env_to_file_cluster_create, env_vars, output_file, cluster_info)
+            # future.result()
+            return StreamingHttpResponse(log_stream(), content_type='text/event-stream')
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
