@@ -1,4 +1,5 @@
 from concurrent.futures import ProcessPoolExecutor
+import os
 
-# Global process pool — max 4 concurrent processes
-executor = ProcessPoolExecutor(max_workers=4)
+# Global process pool
+executor = ProcessPoolExecutor(max_workers=int(os.environ.get("MAX_WORKER_PROCESSES", 4)))

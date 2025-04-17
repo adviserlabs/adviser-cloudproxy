@@ -22,6 +22,9 @@ class ClusterDeleteView(APIView):
             output_file = f"cluster_delete.log"
             future = process_pool.executor.submit(run_with_env_cluster_delete, env_vars, output_file, cluster_info["cluster_name"])
             future.result()
-            return Response(serializer.data, status=status.HTTP_200_OK)
+            return Response({
+                "message": f"Task started",
+                "log_file": output_file,
+            }, status=status.HTTP_200_OK)
 
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
