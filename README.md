@@ -68,3 +68,29 @@ The project follows Django's standard architecture with a focus on the API layer
    - Uses serializers to validate and transform data
    - Performs business logic
    - Returns an HTTP response
+
+## Routes
+To test this:
+1. Log in and note down access token
+1. Get a temporary aws access key by calling adviser backend's endpoint.
+  ![](images/access-key.png)
+3. Call cluster create endpoint similar to below
+···
+curl -X POST \
+  http://localhost:8000/api/cluster/create/ \
+  -H "Authorization: Bearer {token}" \
+  -F "cluster_name=new_adviser_test_1" \
+  -F "cloud=aws" \
+  -F "region=us-west-2" \
+  -F "instance_type=t2.medium" \
+  -F "work_dir=." \
+  -F "setup=ls" \
+  -F "aws_access_key_id={access_key_id}" \
+  -F "aws_secret_access_key={secret_access_key}" \
+  -F "aws_session_token={session_token}" \
+  -F "zip_file=@{path_to_workdir};type=application/zip"
+···
+
+4. Call cluster delete endpoint similar to below
+  ![](images/cluster-delete.png)
+
