@@ -44,3 +44,6 @@ ENV/
 # OS
 .DS_Store
 Thumbs.db
+
+# Project
+work_dir_uploads/
