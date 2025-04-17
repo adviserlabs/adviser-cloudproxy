@@ -1,2 +1,4 @@
-from .user_views import UserListView
-from .post_views import PostListView
+from .cluster_create_views import ClusterCreateView
+from .cluster_delete_views import ClusterDeleteView
+
+__all__ = ['ClusterCreateView', 'ClusterDeleteView']

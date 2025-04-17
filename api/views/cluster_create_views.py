@@ -1,0 +1,64 @@
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from rest_framework.permissions import IsAuthenticated
+from rest_framework import status
+from django.http import StreamingHttpResponse
+from ..serializers import ClusterCreateSerializer
+from ..utils.logger import LoggerSingleton
+from ..utils.pool_runner import run_with_env_to_file_cluster_create
+from ..utils.file_utils import unzip_and_rename
+from .. import process_pool
+import uuid
+import os
+from django.core.files.storage import default_storage
+from django.core.files.base import ContentFile
+from ..utils.constants import WORK_DIR_UPLOADS_DIR
+import subprocess
+
+class ClusterCreateView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = ClusterCreateSerializer(data=request.data)
+        if serializer.is_valid():
+            cluster_info = serializer.validated_data
+            logger = LoggerSingleton.get_logger()
+            logger.info(f"Cluster info: {cluster_info}")
+
+            # Save the uploaded zip file
+            zip_file = request.FILES['zip_file']
+            zip_file_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster_info['cluster_name']}_workdir_{zip_file.name}"
+            default_storage.save(zip_file_path, ContentFile(zip_file.read()))
+
+            # Unzip the file and rename the unzipped folder to {cluster_name}_workdir
+            unzip_and_rename(zip_file_path, cluster_info['cluster_name'])
+
+            # Get the path to the unzipped folder
+            unzipped_folder_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster_info['cluster_name']}_workdir"
+            cluster_info['work_dir'] = unzipped_folder_path
+
+            output_file = f"./cluster_create_logs/{cluster_info['cluster_name']}_creation.log"
+            env_vars = {"AWS_ACCESS_KEY_ID": cluster_info["aws_credentials"]["aws_access_key_id"], 
+                        "AWS_SECRET_ACCESS_KEY": cluster_info["aws_credentials"]["aws_secret_access_key"],
+                        "AWS_SESSION_TOKEN": cluster_info["aws_credentials"]["aws_session_token"]
+                        }
+            def log_stream():
+                process = subprocess.Popen(
+                    ["python3", "-u", "api/utils/cluster_create_worker.py",
+                    cluster_info["setup"], cluster_info["work_dir"], 
+                    cluster_info["cloud"], cluster_info["instance_type"],
+                    cluster_info["region"], cluster_info["cluster_name"]],
+                    env={**os.environ, **env_vars},
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    bufsize=1
+                )
+                for line in process.stdout:
+                    yield f"{line.strip()}\n\n"
+            
+            # Submit to the global pool
+            # future = process_pool.executor.submit(run_with_env_to_file_cluster_create, env_vars, output_file, cluster_info)
+            # future.result()
+            return StreamingHttpResponse(log_stream(), content_type='text/event-stream')
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

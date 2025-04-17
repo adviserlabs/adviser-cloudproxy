@@ -1,12 +1,26 @@
+# Adviser Cloud Proxy
+
+This does the heavy lifting for cluster and job creations/deletions for a
+thin client.
+
 ## Setup Instructions
 
 ### Prerequisites
 - Python 3.x
 - pip (Python package manager)
 
+### .env File
+
+Put this into your .env:
+
+```
+AUDIENCE=https://adviser.sh
+ISSUER_BASE_URL=https://adviserlabs.us.auth0.com/
+```
+
 ### Installation Steps
 ```bash
-git clone --recurse-submodules git@github.com:adviserlabs/adviser-computer.git
+git clone --recurse-submodules git@github.com:adviserlabs/adviser-cloudproxy.git
 # Git pull along with submodules
 git submodule update --init --recursive
 
@@ -24,3 +38,59 @@ pip install -e ".[azure]"
 # Run server
 python3 manage.py runserver
 ```
+
+## Project Structure Overview
+
+The project follows Django's standard architecture with a focus on the API layer. Here's how the key components interact:
+
+### API Layer Components
+
+1. **Serializers** (`api/serializers/`)
+   - Handle data validation and deserialization
+
+
+2. **Views** (`api/views/`)
+   - Handle HTTP requests and responses
+   - Implement business logic
+   - Use serializers to process incoming/outgoing data
+
+3. **URLs** (`api/urls.py`)
+   - Maps URL patterns to view classes
+   - Defines API endpoints
+   - Routes incoming requests to appropriate views
+
+### Interaction Flow
+
+1. A client makes an HTTP request to a specific URL endpoint
+2. `urls.py` matches the URL pattern and routes the request to the appropriate view
+3. The view:
+   - Processes the request
+   - Uses serializers to validate and transform data
+   - Performs business logic
+   - Returns an HTTP response
+
+## Routes
+To test this:
+1. Log in and note down access token
+1. Get a temporary aws access key by calling adviser backend's endpoint.
+  ![](images/access-key.png)
+3. Call cluster create endpoint similar to below
+    ```
+    curl -X POST \
+      http://localhost:8000/api/cluster/create/ \
+      -H "Authorization: Bearer {token}" \
+      -F "cluster_name=new_adviser_test_1" \
+      -F "cloud=aws" \
+      -F "region=us-west-2" \
+      -F "instance_type=t2.medium" \
+      -F "work_dir=." \
+      -F "setup=ls" \
+      -F "aws_access_key_id={access_key_id}" \
+      -F "aws_secret_access_key={secret_access_key}" \
+      -F "aws_session_token={session_token}" \
+      -F "zip_file=@{path_to_workdir};type=application/zip"
+    ```
+
+4. Call cluster delete endpoint similar to below
+  ![](images/cluster-delete.png)
+
