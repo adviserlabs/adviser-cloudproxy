@@ -5,7 +5,7 @@ class ClusterCreateSerializer(serializers.Serializer):
     cloud = serializers.CharField(required=True)
     region = serializers.CharField(required=True)
     instance_type = serializers.CharField(required=True)
-    work_dir = serializers.CharField(required=True)
+    work_dir = serializers.CharField(required=False)
     setup = serializers.CharField(required=True)
     aws_access_key_id = serializers.CharField(required=False)
     aws_secret_access_key = serializers.CharField(required=False)
