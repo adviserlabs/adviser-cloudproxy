@@ -96,6 +96,30 @@ curl -X POST \
   -F "zip_file=@${WORK_DIR_ZIPFILE};type=application/zip"
 ```
 
+3. Call adviser run similar to below
+```bash
+export BEARER_TOKEN=temp_access_token_from_above
+export ACCESS_KEY_ID=access_key_id_from_above
+export SECRET_ACCESS_KEY=secret_access_key_from_above
+export SESSION_TOKEN=session_token_from_above
+
+curl -X POST http://localhost:8000/api/job/run/ \
+	-H "Authorization: Bearer ${BEARER_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "cluster_name": "new_adviser_test_1",
+    "cloud": "aws",
+    "region": "us-west-2",
+    "instance_type": "t2.medium",
+    "work_dir": ".",
+    "aws_access_key_id": "${ACCESS_KEY_ID}",
+    "aws_secret_access_key": "${SECRET_ACCESS_KEY}",
+    "aws_session_token": "${SESSION_TOKEN}",
+    "run_command": "ls"
+  }'
+
+```
+
 4. Call cluster delete endpoint similar to below
   ![](images/cluster-delete.png)
 

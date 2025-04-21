@@ -1,0 +1,42 @@
+import sys
+import os
+
+# Add the grandparent dir to sys.path
+grandparent_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.append(grandparent_dir)
+
+from private_skypilot.sky import Task, Resources, AWS, Azure, exec, Storage, StoreType, StorageMode
+
+def parse_arguments():
+    if len(sys.argv) != 9:
+        print("Usage: python adviser_run_worker.py <run_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <mount> <bucket_name>")
+        sys.exit(1)
+    run_command = sys.argv[1]
+    workdir = sys.argv[2]
+    cloud = sys.argv[3]
+    instance_type = sys.argv[4]
+    region = sys.argv[5]
+    cluster_name = sys.argv[6]
+    mount = sys.argv[7]
+    bucket_name = sys.argv[8]
+    
+    return run_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name
+
+def main():
+    run_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name = parse_arguments()
+    task = Task(run=run_command, workdir=workdir)
+    if cloud == "aws":
+        cloud = AWS()
+    elif cloud == "azure":
+        cloud = Azure()
+    task.set_resources(Resources(cloud=cloud, instance_type=instance_type, region=region))
+    if mount != "" and bucket_name != "":
+        storage = Storage(name=bucket_name, mode=StorageMode.MOUNT)
+        storage.add_store(StorageType.S3)
+        task.set_storage_mounts({
+                f'~/adviser_workdir/{mount}': storage
+                })  
+    exec(task, cluster_name=cluster_name)
+
+if __name__ == "__main__":
+    main()
