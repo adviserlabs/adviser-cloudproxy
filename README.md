@@ -3,11 +3,7 @@
 This does the heavy lifting for cluster and job creations/deletions for a
 thin client.
 
-## Setup Instructions
-
-### Prerequisites
-- Python 3.x
-- pip (Python package manager)
+## Production/Development Environmnet Setup Instructions
 
 ### .env File
 
@@ -33,9 +29,56 @@ pip install -r requirements.txt
 cd private_skypilot
 pip install -e ".[aws]"
 pip install -e ".[azure]"
+```
 
-# Run server
-python manage.py runserver
+### Migrations
+
+You may need to apply migrations before running for the first time. If you forget,
+the server will tell you:
+
+```bash
+You have 18 unapplied migration(s). Your project may not work properly until you apply the migrations for app(s): admin, auth, contenttypes, sessions.
+Run 'python manage.py migrate' to apply them.
+
+Quit the server with CONTROL-C.
+
+^C(venv) [ec2-user@ip-172-31-31-201 adviser-cloudproxy]$ python manage.py migrate
+https://adviser.sh
+Operations to perform:
+  Apply all migrations: admin, auth, contenttypes, sessions
+Running migrations:
+  Applying contenttypes.0001_initial... OK
+  Applying auth.0001_initial... OK
+...
+  Applying auth.0011_update_proxy_permissions... OK
+  Applying auth.0012_alter_user_first_name_max_length... OK
+  Applying sessions.0001_initial... OK
+```
+
+### Run server
+
+For Development, do this:
+
+```bash
+python manage.py runserver   #DEVELOPMENT!
+```
+
+For Production, do this:
+
+Modify adviser_cloud_proxy/settings.py. Find the SECRET_KEY and the ALB values to put into it. Also put the public IP of the server itself.
+
+```python
+SECRET_KEY = "***REMOVED***"
+ALLOWED_HOSTS = [
+        'adviser-apc-alb-1931033825.us-east-2.elb.amazonaws.com',
+        '172.31.31.201',
+        ]
+```
+
+Then run:
+
+```bash
+python manage.py runserver 0.0.0.0:8000   #PRODUCTION!
 ```
 
 ## Project Structure Overview
@@ -69,6 +112,7 @@ The project follows Django's standard architecture with a focus on the API layer
    - Returns an HTTP response
 
 ## Routes
+
 To test this:
 1. Log in and note down access token
 1. Get a temporary aws access key by calling adviser backend's endpoint.
