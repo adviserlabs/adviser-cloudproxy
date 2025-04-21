@@ -128,7 +128,7 @@ export SESSION_TOKEN=session_token_from_above
 export WORK_DIR_ZIPFILE=${PWD}/workdir_zipfile.zip
 
 curl -X POST \
-  http://localhost:8000/api/cluster/create/ \
+  http://localhost:8000/api/v1/cluster/create/ \
   -H "Authorization: Bearer ${BEARER_TOKEN}" \
   -F "cluster_name=new_adviser_test_1" \
   -F "cloud=aws" \

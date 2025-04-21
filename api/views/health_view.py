@@ -8,4 +8,4 @@ class HealthCheckView(APIView):
     permission_classes = []
     
     def get(self, request):
-        return Response("OK", status=status.HTTP_200_OK)
+        return Response("APC is Healthy", status=status.HTTP_200_OK)
