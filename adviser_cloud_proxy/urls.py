@@ -16,6 +16,7 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path, include
 from api.views.health_view import HealthCheckView
+from api.views.auth_view import AuthCheckView
 
 urlpatterns = [
     path("admin/", admin.site.urls),
