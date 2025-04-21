@@ -21,4 +21,5 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path('api/', include('api.urls')), 
     path('health/', HealthCheckView.as_view()),
+    path('auth/', AuthCheckView.as_view()),
 ]
