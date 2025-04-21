@@ -72,8 +72,14 @@ SECRET_KEY = "***REMOVED***"
 ALLOWED_HOSTS = [
         'adviser-apc-alb-1931033825.us-east-2.elb.amazonaws.com',
         '172.31.31.201',
+        '*',
         ]
 ```
+
+TODO: the `'*'` entry means it listens to everything. I cannot make it work
+without that, probably because of how the ALB is passing host info into the
+server. This might be a misconfiguration, or just how it works. Figure that out
+later.
 
 Then run:
 
