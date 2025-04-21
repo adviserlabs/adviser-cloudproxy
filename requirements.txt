@@ -1,5 +1,7 @@
 Django>=4.2.0
-djangorestframework>=3.14.0
-djangorestframework-jwt
+djangorestframework-simplejwt
+pygithub>=1.59.1
+pyjwt[crypto]>=2.4.0
 python-dotenv>=1.0.1
 django-cors-headers>=4.7.0
+python-jose
