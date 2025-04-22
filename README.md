@@ -37,8 +37,9 @@ You may need to apply migrations before running for the first time. If you forge
 the server will tell you:
 
 ```bash
-You have 18 unapplied migration(s). Your project may not work properly until you apply the migrations for app(s): admin, auth, contenttypes, sessions.
-Run 'python manage.py migrate' to apply them.
+You have 18 unapplied migration(s). Your project may not work properly until
+you apply the migrations for app(s): admin, auth, contenttypes, sessions. Run
+'python manage.py migrate' to apply them.
 
 Quit the server with CONTROL-C.
 
@@ -65,21 +66,18 @@ python manage.py runserver   #DEVELOPMENT!
 
 For Production, do this:
 
-Modify adviser_cloud_proxy/settings.py. Find the SECRET_KEY and the ALB values to put into it. Also put the public IP of the server itself.
+Modify `adviser_cloud_proxy/settings.py`. Find the `SECRET_KEY` and the ALB values
+to put into it.
 
-```python
-SECRET_KEY = "***REMOVED***"
-ALLOWED_HOSTS = [
-        'adviser-apc-alb-1931033825.us-east-2.elb.amazonaws.com',
-        '172.31.31.201',
-        '*',
-        ]
+```bash
+cp adviser_cloud_proxy/settings-prod.py adviser_cloud_proxy/settings.py
+# edit settings.py to put in Adviser SECRET_KEY
 ```
 
-TODO: the `'*'` entry means it listens to everything. I cannot make it work
-without that, probably because of how the ALB is passing host info into the
-server. This might be a misconfiguration, or just how it works. Figure that out
-later.
+TODO: the `'*'` entry in settings.py means it listens to everything. I cannot
+make it work without that, probably because of how the ALB is passing host info
+into the server. This might be a misconfiguration, or just how it works. Figure
+that out later.
 
 Then run:
 
