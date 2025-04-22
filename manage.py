@@ -6,6 +6,26 @@ import dotenv
 
 
 def main():
+    """Skypilot Setup"""
+    # TODO: Move to module in the future
+    # Define the path to the AWS credentials file
+    credentials_paths = [os.path.expanduser('~/.aws/credentials'),
+                        os.path.expanduser('~/.azure/msal_token_cache.json'),
+                        os.path.expanduser('~/.azure/azureProfile.json'),
+                        os.path.expanduser('~/.azure/clouds.config'),
+                        os.path.expanduser('~/.azure/config')]
+    for credentials_path in credentials_paths:
+        # Check if the credentials file exists
+        if not os.path.exists(credentials_path):
+            # Create the directory if it doesn't exist
+            os.makedirs(os.path.dirname(credentials_path), exist_ok=True)
+            # Create the credentials file and write a default structure
+            with open(credentials_path, 'w') as credentials_file:
+                credentials_file.write('\n')
+            print(f"Created {credentials_path} with nothing in it.")
+        else:
+            print(f"{credentials_path} already exists, doing nothing.")
+
     """Run administrative tasks."""
     dotenv.load_dotenv()
     print(os.environ.get("AUDIENCE"))
