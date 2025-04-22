@@ -56,21 +56,16 @@ Running migrations:
   Applying sessions.0001_initial... OK
 ```
 
-### Run server
-
-For Development, do this:
+### Run server Development
 
 ```bash
 python manage.py runserver   #DEVELOPMENT!
 ```
 
-For Production, do this:
-
-Modify `adviser_cloud_proxy/settings.py`. Find the `SECRET_KEY` and the ALB values
-to put into it.
+### Run server Production
 
 ```bash
-# first SSH to your Cloudproxy server ensure you use -A flag
+# first SSH to your Cloudproxy EC2 instance ensure you use -A flag
 ssh -A -i Adviser-CloudProxy.pem ec2-user@ec2-13-58-54-103.us-east-2.compute.amazonaws.com
 
 # configure it for production and/or deploy
@@ -79,25 +74,18 @@ SECRET_KEY=***REMOVED***
 # run the following command as-is, don't replace the "replace with" verbiage
 ( cd adviser_cloud_proxy && cat settings-prod.py | sed -e 's^REPLACE_WITH_ADVISER_SECRET_KEY^'\$SECRET_KEY'^' > s.py && mv s.py settings.py )
 cp adviser_cloud_proxy/settings-prod.py adviser_cloud_proxy/settings.py
-
-# now to run it
-mv acp.log acp.log.bak
-ps ax | grep "manage.py runserver" | grep -v grep | awk '{print "kill "$1}' | sh
-cd adviser-cloudproxy
-( . venv/bin/activate && python manage.py runserver 0.0.0.0:8000 > ../acp.log 2>&1 & disown %1 )
 ```
 
-TODO: the `'*'` entry in settings.py means it listens to everything. I cannot
-make it work without that, probably because of how the ALB is passing host info
-into the server. This might be a misconfiguration, or just how it works. Figure
-that out later.
-
-Then run:
+Start server with logs into acp.log:
 
 ```bash
-cd adviser-cloudproxy/
-. venv/bin/activate
-python manage.py runserver 0.0.0.0:8000   #PRODUCTION!
+# logfile
+mv acp.log acp.log.bak 2>/dev/null
+# kill old server
+ps ax | grep "manage.py runserver" | grep -v grep | awk '{print "kill "$1}' | sh
+# start new server stay in adviser-cloudproxy dir after
+cd adviser-cloudproxy
+( . venv/bin/activate && python manage.py runserver 0.0.0.0:8000 > ../acp.log 2>&1 & disown %1 )
 ```
 
 ## Project Structure Overview
