@@ -70,8 +70,21 @@ Modify `adviser_cloud_proxy/settings.py`. Find the `SECRET_KEY` and the ALB valu
 to put into it.
 
 ```bash
+# first SSH to your Cloudproxy server ensure you use -A flag
+ssh -A -i Adviser-CloudProxy.pem ec2-user@ec2-13-58-54-103.us-east-2.compute.amazonaws.com
+
+# configure it for production and/or deploy
+SECRET_KEY=***REMOVED***
+( git checkout adviser_cloud_proxy/settings.py && git pull )
+# run the following command as-is, don't replace the "replace with" verbiage
+( cd adviser_cloud_proxy && cat settings-prod.py | sed -e 's^REPLACE_WITH_ADVISER_SECRET_KEY^'\$SECRET_KEY'^' > s.py && mv s.py settings.py )
 cp adviser_cloud_proxy/settings-prod.py adviser_cloud_proxy/settings.py
-# edit settings.py to put in Adviser SECRET_KEY
+
+# now to run it
+mv acp.log acp.log.bak
+ps ax | grep "manage.py runserver" | grep -v grep | awk '{print "kill "$1}' | sh
+cd adviser-cloudproxy
+( . venv/bin/activate && python manage.py runserver 0.0.0.0:8000 > ../acp.log 2>&1 & disown %1 )
 ```
 
 TODO: the `'*'` entry in settings.py means it listens to everything. I cannot
