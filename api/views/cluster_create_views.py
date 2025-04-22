@@ -61,4 +61,5 @@ class ClusterCreateView(APIView):
             # future = process_pool.executor.submit(run_with_env_to_file_cluster_create, env_vars, output_file, cluster_info)
             # future.result()
             return StreamingHttpResponse(log_stream(), content_type='text/event-stream')
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        else:
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

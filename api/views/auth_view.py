@@ -4,11 +4,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
 
 class AuthCheckView(APIView):
-    permission_classes = [IsAuthenticated]
-
     """Simple auth check endpoint that returns 200 OK if auth'd."""
     authentication_classes = []
-    permission_classes = []
+    permission_classes = [IsAuthenticated]
     
     def get(self, request):
-        return Response("APC is Healthy and you are Authenticated", status=status.HTTP_200_OK)
+        return Response("ACP is Healthy and you are Authenticated", status=status.HTTP_200_OK)
