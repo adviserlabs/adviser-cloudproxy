@@ -4,7 +4,6 @@ from rest_framework import status
 from ..serializers import ClusterDeleteSerializer
 from ..utils.logger import LoggerSingleton
 from ..utils.pool_runner import run_with_env_cluster_delete
-from private_skypilot.sky import down
 from .. import process_pool
 import os
 

@@ -18,7 +18,6 @@ class AdviserRunView(APIView):
             logger = LoggerSingleton.get_logger()
             logger.info(f"Job run info: {job_run_info}")
 
-
             env_vars = {"AWS_ACCESS_KEY_ID": job_run_info["aws_credentials"]["aws_access_key_id"], 
                         "AWS_SECRET_ACCESS_KEY": job_run_info["aws_credentials"]["aws_secret_access_key"],
                         "AWS_SESSION_TOKEN": job_run_info["aws_credentials"]["aws_session_token"]
@@ -43,6 +42,6 @@ class AdviserRunView(APIView):
                     bufsize=1
                 )
                 for line in process.stdout:
-                    yield f"{line.strip()}\n\n"
+                    yield f"{line.strip()}\n"
             return StreamingHttpResponse(log_stream(), content_type='text/plain')
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

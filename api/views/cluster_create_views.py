@@ -55,7 +55,7 @@ class ClusterCreateView(APIView):
                     bufsize=1
                 )
                 for line in process.stdout:
-                    yield f"{line.strip()}\n\n"
+                    yield f"{line.strip()}\n"
             
             # Submit to the global pool
             # future = process_pool.executor.submit(run_with_env_to_file_cluster_create, env_vars, output_file, cluster_info)
