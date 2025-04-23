@@ -12,6 +12,9 @@ Put this into your .env:
 ```
 AUDIENCE=https://adviser.sh
 ISSUER_BASE_URL=https://adviserlabs.us.auth0.com/
+MAX_WORKER_PROCESSES=4 
+PRIVATE_IP=127.0.0.1
+LOG_LEVEL=DEBUG
 ```
 
 ### Installation Steps
@@ -68,12 +71,18 @@ python manage.py runserver   #DEVELOPMENT!
 # first SSH to your Cloudproxy EC2 instance ensure you use -A flag
 ssh -A -i Adviser-CloudProxy.pem ec2-user@ec2-13-58-54-103.us-east-2.compute.amazonaws.com
 
-# configure it for production and/or deploy
-SECRET_KEY=***REMOVED***
-( git checkout adviser_cloud_proxy/settings.py && git pull )
-# run the following command as-is, don't replace the "replace with" verbiage
-( cd adviser_cloud_proxy && cat settings-prod.py | sed -e 's^REPLACE_WITH_ADVISER_SECRET_KEY^'\$SECRET_KEY'^' > s.py && mv s.py settings.py )
-cp adviser_cloud_proxy/settings-prod.py adviser_cloud_proxy/settings.py
+cd adviser-cloudproxy
+git pull
+```
+
+Add env file
+```
+AUDIENCE=https://adviser.sh
+ISSUER_BASE_URL=https://adviserlabs.us.auth0.com/
+MAX_WORKER_PROCESSES=4 
+PRIVATE_IP=
+LOG_LEVEL=INFO
+SECRET_KEY=
 ```
 
 Start server with logs into acp.log:
