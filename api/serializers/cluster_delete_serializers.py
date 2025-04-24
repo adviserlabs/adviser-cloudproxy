@@ -12,9 +12,9 @@ class ClusterDeleteSerializer(serializers.Serializer):
     cloud = serializers.CharField(required=True)
 
     def validate_cloud(self, value):
-        if value not in ["aws", "azure"]:
+        if value.lower() not in ["aws", "azure"]:
             raise serializers.ValidationError("Sorry, we only support AWS and Azure for now.")
-        return value
+        return value.lower()
 
     def validate(self, attrs):
         cloud = attrs.get("cloud")

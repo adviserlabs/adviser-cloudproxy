@@ -14,9 +14,9 @@ class ClusterCreateSerializer(serializers.Serializer):
     zip_file = serializers.FileField(required=True)
 
     def validate_cloud(self, value):
-        if value not in ["aws", "azure"]:
+        if value.lower() not in ["aws", "azure"]:
             raise serializers.ValidationError("Sorry, we only support AWS and Azure for now.")
-        return value
+        return value.lower()
 
     def validate_zip_file(self, value):
         if not value.name.endswith('.zip'):
