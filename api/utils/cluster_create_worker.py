@@ -28,7 +28,7 @@ print(f"cloud: {cloud}")
 print(f"instance_type: {instance_type}")
 print(f"region: {region}")
 print(f"cluster_name: {cluster_name}")
-cloud = AWS() if cloud == "aws" else Azure()
+cloud = AWS() if cloud.lower() == "aws" else Azure()
 task = Task(setup=setup_command, workdir=workdir)
 print(f"task: {task}")
 task.set_resources(

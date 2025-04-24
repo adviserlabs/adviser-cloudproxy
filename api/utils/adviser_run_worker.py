@@ -25,9 +25,9 @@ def parse_arguments():
 def main():
     run_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name = parse_arguments()
     task = Task(run=run_command, workdir=workdir)
-    if cloud == "aws":
+    if cloud.lower() == "aws":
         cloud = AWS()
-    elif cloud == "azure":
+    elif cloud.lower() == "azure":
         cloud = Azure()
     task.set_resources(Resources(cloud=cloud, instance_type=instance_type, region=region))
     if mount != "" and bucket_name != "":
