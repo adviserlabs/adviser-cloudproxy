@@ -6,6 +6,7 @@ class AWSCredentialsSerializer(serializers.Serializer):
     aws_session_token = serializers.CharField(required=True)
 
 class ClusterDeleteSerializer(serializers.Serializer):
+    cluster_id = serializers.CharField(required=True)
     cluster_name = serializers.CharField(required=True)
     aws_credentials = AWSCredentialsSerializer(required=False)
     cloud = serializers.CharField(required=True)
