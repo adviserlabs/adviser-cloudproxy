@@ -14,6 +14,8 @@ from django.core.files.storage import default_storage
 from django.core.files.base import ContentFile
 from ..utils.constants import WORK_DIR_UPLOADS_DIR
 import subprocess
+from threading import Thread
+import requests
 
 class ClusterCreateView(APIView):
     permission_classes = [IsAuthenticated]
@@ -42,6 +44,28 @@ class ClusterCreateView(APIView):
                         "AWS_SECRET_ACCESS_KEY": cluster_info["aws_credentials"]["aws_secret_access_key"],
                         "AWS_SESSION_TOKEN": cluster_info["aws_credentials"]["aws_session_token"]
                         }
+
+            def on_process_complete():
+                # This function will be called after the process completes
+                logger.info(f"Cluster creation process completed for {cluster_info['cluster_name']}")
+
+                # Update the cluster status to 'READY' via PATCH request
+                BACKEND_URL = os.environ.get("BACKEND_URL", "https://api.adviser.sh")
+                cluster_status_url = f"{BACKEND_URL}/api/v1/clusters/{cluster_info['cluster_id']}/status"
+                response = requests.patch(
+                    cluster_status_url,
+                    json={"status": "READY"},
+                    headers={
+                        "Authorization": f"Bearer {credentials['accessToken']}"
+                    }
+                )
+                logger.info(f"Cluster status updated to DELETED for {cluster_info['cluster_id']}")
+                if response.status_code != 200:
+                    logger.error(f"Failed to update cluster status to DELETED for {cluster_info['cluster_id']}")
+
+            # Submit to the global pool
+            # future = process_pool.executor.submit(run_with_env_to_file_cluster_create, env_vars, output_file, cluster_info)
+            # future.result()
             def log_stream():
                 process = subprocess.Popen(
                     ["python3", "-u", "api/utils/cluster_create_worker.py",
@@ -54,13 +78,17 @@ class ClusterCreateView(APIView):
                     text=True,
                     bufsize=1
                 )
+                
+                # Start a thread to monitor process completion
+                def monitor_process():
+                    process.wait()
+                    on_process_complete()
+                
+                Thread(target=monitor_process, daemon=True).start()
+                
                 for line in process.stdout:
                     yield f"{line.strip()}\n"
             
-            # Submit to the global pool
-            # future = process_pool.executor.submit(run_with_env_to_file_cluster_create, env_vars, output_file, cluster_info)
-            # future.result()
-            # This was text/event-stream before, try that if problems
             return StreamingHttpResponse(log_stream(), content_type='text/plain')
         else:
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

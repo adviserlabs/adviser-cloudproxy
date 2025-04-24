@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 class ClusterCreateSerializer(serializers.Serializer):
+    cluster_id = serializers.CharField(required=True)
     cluster_name = serializers.CharField(required=True)
     cloud = serializers.CharField(required=True)
     region = serializers.CharField(required=True)

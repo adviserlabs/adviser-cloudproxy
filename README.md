@@ -12,6 +12,7 @@ Put this into your .env:
 ```
 AUDIENCE=https://adviser.sh
 ISSUER_BASE_URL=https://adviserlabs.us.auth0.com/
+BACKEND_URL=http://localhost:3000
 MAX_WORKER_PROCESSES=4 
 PRIVATE_IP=127.0.0.1
 LOG_LEVEL=DEBUG
@@ -79,6 +80,7 @@ Add env file
 ```
 AUDIENCE=https://adviser.sh
 ISSUER_BASE_URL=https://adviserlabs.us.auth0.com/
+BACKEND_URL=https://api.adviser.sh
 MAX_WORKER_PROCESSES=4 
 PRIVATE_IP=
 LOG_LEVEL=INFO
@@ -144,6 +146,7 @@ export WORK_DIR_ZIPFILE=${PWD}/workdir_zipfile.zip
 curl -X POST \
   http://localhost:8000/api/v1/cluster/create/ \
   -H "Authorization: Bearer ${BEARER_TOKEN}" \
+  -F "cluster_id=2" \
   -F "cluster_name=new_adviser_test_1" \
   -F "cloud=aws" \
   -F "region=us-west-2" \
@@ -181,5 +184,21 @@ curl -X POST http://localhost:8000/api/job/run/ \
 ```
 
 4. Call cluster delete endpoint similar to below
-  ![](images/cluster-delete.png)
+  ```bash
+  export BEARER_TOKEN=temp_access_token_from_above
+  export ACCESS_KEY_ID=access_key_id_from_above
+  export SECRET_ACCESS_KEY=secret_access_key_from_above
+  export SESSION_TOKEN=session_token_from_above
+  curl -X POST http://localhost:8000/api/v1/cluster/delete/ \
+	-H "Authorization: Bearer ${BEARER_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "cluster_name": "new_adviser_test_1",
+    "aws_credentials": {
+      "aws_access_key_id": "${ACCESS_KEY_ID}",
+      "aws_secret_access_key": "${SECRET_ACCESS_KEY}",
+      "aws_session_token": "${SESSION_TOKEN}"
+    }
+  }'
+  ```
 
