@@ -61,7 +61,7 @@ class ClusterCreateView(APIView):
                 )
                 logger.info(f"Cluster status updated to READY for {cluster_info['cluster_id']}")
                 if response.status_code != 200:
-                    logger.error(f"Failed to update cluster status to DELETED for {cluster_info['cluster_id']}")
+                    logger.error(f"Failed to update cluster status to READY for {cluster_info['cluster_id']}")
 
             # Submit to the global pool
             # future = process_pool.executor.submit(run_with_env_to_file_cluster_create, env_vars, output_file, cluster_info)
