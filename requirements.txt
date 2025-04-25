@@ -3,3 +3,6 @@ djangorestframework>=3.14.0
 djangorestframework-jwt==1.0.1
 python-dotenv>=1.0.1
 pyjwt[crypto]==2.4.0
+python-jose>=3.3.0
+drf-spectacular>=0.26.0
+django-cors-headers>=4.0.0

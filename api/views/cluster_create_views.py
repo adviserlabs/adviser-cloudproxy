@@ -17,9 +17,35 @@ import subprocess
 from threading import Thread
 import requests
 
+from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiExample
+from drf_spectacular.types import OpenApiTypes
+
 class ClusterCreateView(APIView):
+    """
+    Create a new cloud cluster.
+
+    This endpoint creates a new cluster in the specified cloud provider with the given configuration.
+    """
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        request=ClusterCreateSerializer,
+        responses={200: OpenApiTypes.STR},
+        description="Create a new cloud cluster with the specified configuration",
+        examples=[
+            OpenApiExample(
+                "Create AWS Cluster",
+                value={
+                    "cloud": "aws",
+                    "region": "us-west-2",
+                    "instance_type": "p3.2xlarge",
+                    "work_dir": "/workdir",
+                    "setup": "pip install -r requirements.txt",
+                    "zip_file": "binary file content"
+                }
+            )
+        ]
+    )
     def post(self, request):
         serializer = ClusterCreateSerializer(data=request.data)
         if serializer.is_valid():
@@ -61,7 +87,7 @@ class ClusterCreateView(APIView):
             aws_credentials = response.json()
             logger.info(f"AWS credentials: {aws_credentials}")
 
-            env_vars = {"AWS_ACCESS_KEY_ID": aws_credentials['accessKeyId'], 
+            env_vars = {"AWS_ACCESS_KEY_ID": aws_credentials['accessKeyId'],
                         "AWS_SECRET_ACCESS_KEY": aws_credentials['secretAccessKey'],
                         "AWS_SESSION_TOKEN": aws_credentials['sessionToken']
                         }
@@ -85,7 +111,7 @@ class ClusterCreateView(APIView):
             def log_stream():
                 process = subprocess.Popen(
                     ["python3", "-u", "api/utils/cluster_create_worker.py",
-                    cluster_info["setup"], cluster_info["work_dir"], 
+                    cluster_info["setup"], cluster_info["work_dir"],
                     cluster_info["cloud"], cluster_info["instance_type"],
                     cluster_info["region"], cluster_name],
                     env={**os.environ, **env_vars},
@@ -94,17 +120,17 @@ class ClusterCreateView(APIView):
                     text=True,
                     bufsize=1
                 )
-                
+
                 # Start a thread to monitor process completion
                 def monitor_process():
                     process.wait()
                     on_process_complete()
-                
+
                 Thread(target=monitor_process, daemon=True).start()
-                
+
                 for line in process.stdout:
                     yield f"{line.strip()}\n"
-            
+
             return StreamingHttpResponse(log_stream(), content_type='text/plain')
         else:
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

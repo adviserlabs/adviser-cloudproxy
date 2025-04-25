@@ -1,16 +1,89 @@
 from rest_framework import serializers
+from drf_spectacular.utils import extend_schema_serializer
 
+@extend_schema_serializer(
+    component_name="AdviserRunSerializer"
+)
 class AdviserRunSerializer(serializers.Serializer):
-    cluster_id = serializers.CharField(required=False)
-    cloud = serializers.CharField(required=False)
-    region = serializers.CharField(required=False)
-    instance_type = serializers.CharField(required=False)
-    setup = serializers.CharField(required=False)
-    run = serializers.CharField(required=True)
-    work_dir = serializers.CharField(required=False)
-    mount = serializers.CharField(required=False)
-    zip_file = serializers.FileField(required=False)
-    force_create = serializers.BooleanField(required=True)
+    """Serializer for running jobs on cloud clusters."""
+
+    cluster_name = serializers.CharField(
+        required=True,
+        help_text="Name of the cluster to run the job on"
+    )
+
+    cloud = serializers.CharField(
+        required=False,
+        help_text="Cloud provider (aws, azure, gcp)"
+    )
+
+    region = serializers.CharField(
+        required=False,
+        help_text="Cloud provider region (e.g., us-west-2, eastus)"
+    )
+
+    instance_type = serializers.CharField(
+        required=False,
+        help_text="Instance type for the cluster (e.g., p3.2xlarge)"
+    )
+
+    run = serializers.CharField(
+        required=True,
+        help_text="Command to run on the cluster (e.g., python train.py)"
+    )
+
+    work_dir = serializers.CharField(
+        required=False,
+        help_text="Working directory path within the cluster"
+    )
+
+    aws_access_key_id = serializers.CharField(
+        required=False,
+        help_text="AWS Access Key ID (required when cloud is 'aws')",
+        write_only=True
+    )
+
+    aws_secret_access_key = serializers.CharField(
+        required=False,
+        help_text="AWS Secret Access Key (required when cloud is 'aws')",
+        write_only=True
+    )
+
+    aws_session_token = serializers.CharField(
+        required=False,
+        help_text="AWS Session Token (required when cloud is 'aws')",
+        write_only=True
+    )
+
+    mount = serializers.CharField(
+        required=False,
+        help_text="Path to mount data"
+    )
+
+    bucket_name = serializers.CharField(
+        required=False,
+        help_text="S3 bucket name or Azure Storage for data"
+    )
+
+    cluster_id = serializers.CharField(
+            required=False,
+            help_text="ID of the cluster to schedule the Run Job onto"
+    )
+
+    setup = serializers.CharField(
+            required=False,
+            help_text="Setup command(s) to initialise the cluster before running the Run Job"
+    )
+
+    zip_file = serializers.FileField(
+            required=False,
+            help_text="Contains a ZIP file of the working directory including simulation code and data from user's local machine"
+    )
+
+    force_create = serializers.BooleanField(
+            required=True,
+            help_text="Create a new cluster for this Run Job, even if an existing cluster could perform the task"
+    )
 
     def validate_cloud(self, value):
         if value.lower() not in ["aws", "azure"]:

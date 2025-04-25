@@ -16,6 +16,7 @@ BACKEND_URL=http://localhost:3000
 MAX_WORKER_PROCESSES=4 
 PRIVATE_IP=127.0.0.1
 LOG_LEVEL=DEBUG
+SECRET_KEY=***REMOVED***
 ```
 
 ### Installation Steps
@@ -34,6 +35,9 @@ cd private_skypilot
 pip install -e ".[aws]"
 pip install -e ".[azure]"
 ```
+
+Be sure whenever you start the server, that you've activated the Virtual Env in the
+venv directory!
 
 ### Migrations
 
@@ -118,6 +122,16 @@ The project follows Django's standard architecture with a focus on the API layer
    - Maps URL patterns to view classes
    - Defines API endpoints
    - Routes incoming requests to appropriate views
+
+### API Documentation
+
+The API documentation is available at the following endpoints:
+
+- Swagger UI: http://localhost:8000/api/docs/
+- ReDoc: http://localhost:8000/api/redoc/
+- OpenAPI Schema: http://localhost:8000/api/schema/
+
+The documentation provides details about all available endpoints, request/response formats, and allows for testing the API directly from the browser.
 
 ### Interaction Flow
 

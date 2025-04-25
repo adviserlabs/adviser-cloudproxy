@@ -3,15 +3,46 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from api.serializers import AdviserRunSerializer
 from api.utils.logger import LoggerSingleton
-import subprocess
-import os
 from rest_framework import status
 from django.http import StreamingHttpResponse
-import requests
+from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiExample
+from drf_spectacular.types import OpenApiTypes
 from threading import Thread
+import os
+import requests
+import subprocess
+
 class AdviserRunView(APIView):
+    """
+    Run a job on an existing cloud cluster.
+
+    This endpoint executes a command on the specified cluster and streams the output back.
+    """
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        request=AdviserRunSerializer,
+        responses={200: OpenApiTypes.STR},
+        description="Run a command on an existing cloud cluster",
+        examples=[
+            OpenApiExample(
+                "Run Adviser Job",
+                value={
+                    "cluster_name": "my-cluster",
+                    "cloud": "aws",
+                    "region": "us-west-2",
+                    "instance_type": "p3.2xlarge",
+                    "run_command": "python train.py",
+                    "work_dir": "/workdir",
+                    "aws_access_key_id": "AKIAXXXXXXXXXX",
+                    "aws_secret_access_key": "XXXXXXXXXXXXXXXX",
+                    "aws_session_token": "XXXXXXXXXXXXXXXX",
+                    "mount": "/data",
+                    "bucket_name": "my-bucket"
+                }
+            )
+        ]
+    )
     def post(self, request):
         serializer = AdviserRunSerializer(data=request.data)
         if serializer.is_valid():

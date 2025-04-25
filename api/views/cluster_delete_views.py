@@ -11,7 +11,29 @@ import subprocess
 from threading import Thread
 import requests
 
+from drf_spectacular.utils import extend_schema, OpenApiParameter
+from drf_spectacular.types import OpenApiTypes
+
 class ClusterDeleteView(APIView):
+    """
+    Delete an existing cloud cluster.
+
+    This endpoint deletes a cluster with the specified ID and streams the operation output back.
+    """
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                name="cluster_id",
+                description="The ID of the cluster to delete",
+                required=True,
+                type=str,
+                location=OpenApiParameter.PATH
+            )
+        ],
+        responses={200: OpenApiTypes.STR},
+        description="Delete an existing cloud cluster with the specified ID"
+    )
     def delete(self, request, cluster_id):
         serializer = ClusterDeleteSerializer(data=request.data)
         if serializer.is_valid():
@@ -26,7 +48,7 @@ class ClusterDeleteView(APIView):
             aws_credentials = response.json()
             logger.info(f"AWS credentials: {aws_credentials}")
 
-            env_vars = {"AWS_ACCESS_KEY_ID": aws_credentials["accessKeyId"], 
+            env_vars = {"AWS_ACCESS_KEY_ID": aws_credentials["accessKeyId"],
                         "AWS_SECRET_ACCESS_KEY": aws_credentials["secretAccessKey"],
                         "AWS_SESSION_TOKEN": aws_credentials["sessionToken"]
                         }
@@ -45,7 +67,7 @@ class ClusterDeleteView(APIView):
             def on_process_complete():
                 # This function will be called after the process completes
                 logger.info(f"Cluster deletion process completed for {cluster_info['name']}")
-                
+
                 # Update the cluster status to 'DELETED' via PATCH request
                 cluster_status_url = f"{BACKEND_URL}/api/v1/clusters/{cluster_id}/status"
                 response = requests.patch(
@@ -69,17 +91,17 @@ class ClusterDeleteView(APIView):
                     text=True,
                     bufsize=1
                 )
-                
+
                 # Start a thread to monitor process completion
                 def monitor_process():
                     process.wait()
                     on_process_complete()
-                
+
                 Thread(target=monitor_process, daemon=True).start()
-                
+
                 for line in process.stdout:
                     yield f"{line.strip()}\n"
-            
+
             return StreamingHttpResponse(log_stream(), content_type='text/plain')
         else:
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
