@@ -28,11 +28,12 @@ class AdviserRunView(APIView):
             OpenApiExample(
                 "Run Adviser Job",
                 value={
-                    "cluster_name": "my-cluster",
+                    "cluster_id": "239",
                     "cloud": "aws",
                     "region": "us-west-2",
                     "instance_type": "p3.2xlarge",
                     "run_command": "python train.py",
+                    "zip_file": "binary file content",
                     "work_dir": "/workdir",
                     "aws_access_key_id": "AKIAXXXXXXXXXX",
                     "aws_secret_access_key": "XXXXXXXXXXXXXXXX",
@@ -49,7 +50,8 @@ class AdviserRunView(APIView):
             job_run_info = serializer.validated_data
             if (job_run_info["force_create"]):
                 logger.info("Force creating cluster")
-                return Response({"message": "Sorry force created is not yet supported", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
+                # TODO: this should just create a cluster first
+                return Response({"message": "Sorry, force-create is not yet implemented", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
             logger = LoggerSingleton.get_logger()
             logger.info(f"Job run info: {job_run_info}")
             BACKEND_URL = os.environ.get("BACKEND_URL", "https://api.adviser.sh")

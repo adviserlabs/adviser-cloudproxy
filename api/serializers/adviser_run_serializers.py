@@ -7,9 +7,19 @@ from drf_spectacular.utils import extend_schema_serializer
 class AdviserRunSerializer(serializers.Serializer):
     """Serializer for running jobs on cloud clusters."""
 
-    cluster_name = serializers.CharField(
+    cluster_id = serializers.CharField(
+        required=False,
+        help_text="ID of the cluster to run the job on, if not given, a new cluster will be built"
+    )
+
+    run = serializers.CharField(
         required=True,
-        help_text="Name of the cluster to run the job on"
+        help_text="Command to run on the cluster (e.g., python train.py)"
+    )
+
+    force_create = serializers.BooleanField(
+            required=False,
+            help_text="Create a new cluster for this Run, even if an existing cluster could perform the task"
     )
 
     cloud = serializers.CharField(
@@ -25,11 +35,6 @@ class AdviserRunSerializer(serializers.Serializer):
     instance_type = serializers.CharField(
         required=False,
         help_text="Instance type for the cluster (e.g., p3.2xlarge)"
-    )
-
-    run = serializers.CharField(
-        required=True,
-        help_text="Command to run on the cluster (e.g., python train.py)"
     )
 
     work_dir = serializers.CharField(
@@ -65,11 +70,6 @@ class AdviserRunSerializer(serializers.Serializer):
         help_text="S3 bucket name or Azure Storage for data"
     )
 
-    cluster_id = serializers.CharField(
-            required=False,
-            help_text="ID of the cluster to schedule the Run Job onto"
-    )
-
     setup = serializers.CharField(
             required=False,
             help_text="Setup command(s) to initialise the cluster before running the Run Job"
@@ -78,11 +78,6 @@ class AdviserRunSerializer(serializers.Serializer):
     zip_file = serializers.FileField(
             required=False,
             help_text="Contains a ZIP file of the working directory including simulation code and data from user's local machine"
-    )
-
-    force_create = serializers.BooleanField(
-            required=True,
-            help_text="Create a new cluster for this Run Job, even if an existing cluster could perform the task"
     )
 
     def validate_cloud(self, value):
