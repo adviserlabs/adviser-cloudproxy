@@ -27,47 +27,67 @@ class ClusterCreateView(APIView):
             logger = LoggerSingleton.get_logger()
             logger.info(f"Cluster info: {cluster_info}")
 
+            BACKEND_URL = os.environ.get("BACKEND_URL", "https://api.adviser.sh")
+
+            # Create cluster record in the backend
+            cluster_id_url = f"{BACKEND_URL}/api/v1/clusters"
+            response = requests.post(cluster_id_url, headers={"Authorization": f"Bearer {request.auth}"}, json={
+              "cloud": cluster_info['cloud'],
+              "instanceType": cluster_info['instance_type'],
+              "region": cluster_info['region'],
+              "setup": cluster_info['setup'],
+              "workDir": cluster_info['work_dir']
+            })
+            cluster = response.json()['cluster']
+            logger.info(f"Cluster to be created: {cluster}")
+            cluster_id = cluster['id']
+            cluster_name = cluster['name']
+
             # Save the uploaded zip file
             zip_file = request.FILES['zip_file']
-            zip_file_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster_info['cluster_name']}_workdir_{zip_file.name}"
+            zip_file_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster_name}_workdir_{zip_file.name}"
             default_storage.save(zip_file_path, ContentFile(zip_file.read()))
 
             # Unzip the file and rename the unzipped folder to {cluster_name}_workdir
-            unzip_and_rename(zip_file_path, cluster_info['cluster_name'])
+            unzip_and_rename(zip_file_path, cluster_name)
 
             # Get the path to the unzipped folder
-            unzipped_folder_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster_info['cluster_name']}_workdir"
+            unzipped_folder_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster_name}_workdir"
             cluster_info['work_dir'] = unzipped_folder_path
 
-            output_file = f"./cluster_create_logs/{cluster_info['cluster_name']}_creation.log"
-            env_vars = {"AWS_ACCESS_KEY_ID": cluster_info["aws_credentials"]["aws_access_key_id"], 
-                        "AWS_SECRET_ACCESS_KEY": cluster_info["aws_credentials"]["aws_secret_access_key"],
-                        "AWS_SESSION_TOKEN": cluster_info["aws_credentials"]["aws_session_token"]
+            # Get aws credentials from the backend
+            aws_credentials_url = f"{BACKEND_URL}/api/v1/access-key"
+            response = requests.get(aws_credentials_url, headers={"Authorization": f"Bearer {request.auth}"})
+            aws_credentials = response.json()
+            logger.info(f"AWS credentials: {aws_credentials}")
+
+            env_vars = {"AWS_ACCESS_KEY_ID": aws_credentials['accessKeyId'], 
+                        "AWS_SECRET_ACCESS_KEY": aws_credentials['secretAccessKey'],
+                        "AWS_SESSION_TOKEN": aws_credentials['sessionToken']
                         }
 
             def on_process_complete():
                 # This function will be called after the process completes
-                logger.info(f"Cluster creation process completed for {cluster_info['cluster_name']}")
+                logger.info(f"Cluster creation process completed for {cluster_name}")
 
                 # Update the cluster status to 'READY' via PATCH request
-                BACKEND_URL = os.environ.get("BACKEND_URL", "https://api.adviser.sh")
-                cluster_status_url = f"{BACKEND_URL}/api/v1/clusters/{cluster_info['cluster_id']}/status"
+                cluster_status_url = f"{BACKEND_URL}/api/v1/clusters/{cluster_id}/status"
                 response = requests.patch(
                     cluster_status_url,
                     json={"status": "READY"},
                     headers={
-                        "Authorization": f"Bearer {credentials['accessToken']}"
+                        "Authorization": f"Bearer {request.auth}"
                     }
                 )
-                logger.info(f"Cluster status updated to READY for {cluster_info['cluster_id']}")
+                logger.info(f"Cluster status updated to READY for {cluster_id}")
                 if response.status_code != 200:
-                    logger.error(f"Failed to update cluster status to READY for {cluster_info['cluster_id']}")
+                    logger.error(f"Failed to update cluster status to READY for {cluster_id}")
             def log_stream():
                 process = subprocess.Popen(
                     ["python3", "-u", "api/utils/cluster_create_worker.py",
                     cluster_info["setup"], cluster_info["work_dir"], 
                     cluster_info["cloud"], cluster_info["instance_type"],
-                    cluster_info["region"], cluster_info["cluster_name"]],
+                    cluster_info["region"], cluster_name],
                     env={**os.environ, **env_vars},
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,

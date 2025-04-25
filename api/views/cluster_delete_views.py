@@ -12,24 +12,42 @@ from threading import Thread
 import requests
 
 class ClusterDeleteView(APIView):
-    def delete(self, request):
+    def delete(self, request, cluster_id):
         serializer = ClusterDeleteSerializer(data=request.data)
         if serializer.is_valid():
-            cluster_info = serializer.validated_data
             logger = LoggerSingleton.get_logger()
-            env_vars = {"AWS_ACCESS_KEY_ID": cluster_info["aws_credentials"]["aws_access_key_id"], 
-                        "AWS_SECRET_ACCESS_KEY": cluster_info["aws_credentials"]["aws_secret_access_key"],
-                        "AWS_SESSION_TOKEN": cluster_info["aws_credentials"]["aws_session_token"]
+            # Get aws credentials from the backend
+            BACKEND_URL = os.environ.get("BACKEND_URL", "https://api.adviser.sh")
+            aws_credentials_url = f"{BACKEND_URL}/api/v1/access-key"
+            response = requests.get(aws_credentials_url, headers={"Authorization": f"Bearer {request.auth}"})
+            if response.status_code != 200:
+                logger.error(f"Failed to get aws credentials for {cluster_id}")
+                return Response(status=status.HTTP_404_NOT_FOUND)
+            aws_credentials = response.json()
+            logger.info(f"AWS credentials: {aws_credentials}")
+
+            env_vars = {"AWS_ACCESS_KEY_ID": aws_credentials["accessKeyId"], 
+                        "AWS_SECRET_ACCESS_KEY": aws_credentials["secretAccessKey"],
+                        "AWS_SESSION_TOKEN": aws_credentials["sessionToken"]
                         }
-            output_file = f"cluster_delete.log"
+
+            # Get cluster info from the backend
+            BACKEND_URL = os.environ.get("BACKEND_URL", "https://api.adviser.sh")
+            cluster_info_url = f"{BACKEND_URL}/api/v1/users/clusters/{cluster_id}"
+            response = requests.get(cluster_info_url, headers={"Authorization": f"Bearer {request.auth}"})
+            if response.status_code != 200:
+                logger.error(f"Failed to get cluster info for {cluster_id}")
+                return Response(status=status.HTTP_404_NOT_FOUND)
+
+            cluster_info = response.json()['cluster']
+            logger.info(f"Cluster info: {cluster_info}")
 
             def on_process_complete():
                 # This function will be called after the process completes
-                logger.info(f"Cluster deletion process completed for {cluster_info['cluster_name']}")
+                logger.info(f"Cluster deletion process completed for {cluster_info['name']}")
                 
                 # Update the cluster status to 'DELETED' via PATCH request
-                BACKEND_URL = os.environ.get("BACKEND_URL", "https://api.adviser.sh")
-                cluster_status_url = f"{BACKEND_URL}/api/v1/clusters/{cluster_info['cluster_id']}/status"
+                cluster_status_url = f"{BACKEND_URL}/api/v1/clusters/{cluster_id}/status"
                 response = requests.patch(
                     cluster_status_url,
                     json={"status": "DELETED"},
@@ -37,14 +55,14 @@ class ClusterDeleteView(APIView):
                         "Authorization": f"Bearer {request.auth}"
                     }
                 )
-                logger.info(f"Cluster status updated to DELETED for {cluster_info['cluster_id']}")
+                logger.info(f"Cluster status updated to DELETED for {cluster_id}")
                 if response.status_code != 200:
-                    logger.error(f"Failed to update cluster status to DELETED for {cluster_info['cluster_id']}")
+                    logger.error(f"Failed to update cluster status to DELETED for {cluster_id}")
 
             def log_stream():
                 process = subprocess.Popen(
                     ["python3", "-u", "api/utils/cluster_delete_worker.py",
-                    cluster_info["cluster_name"]],
+                    cluster_info["name"]],
                     env={**os.environ, **env_vars},
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
