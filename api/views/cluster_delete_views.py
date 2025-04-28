@@ -48,9 +48,23 @@ class ClusterDeleteView(APIView):
             aws_credentials = response.json()
             logger.info(f"AWS credentials: {aws_credentials}")
 
-            env_vars = {"AWS_ACCESS_KEY_ID": aws_credentials["accessKeyId"],
-                        "AWS_SECRET_ACCESS_KEY": aws_credentials["secretAccessKey"],
-                        "AWS_SESSION_TOKEN": aws_credentials["sessionToken"]
+            # Get azure credentials from backend
+            response = requests.get(f"{BACKEND_URL}/api/v1/get-azure-credential",
+                                headers={
+                                    "Authorization": f"Bearer {request.auth}"
+                                })
+            if (response.status_code != 200): 
+                logger.error(f"Failed to get Azure credentials: {response.status_code} {response.text}")
+                return Response({"error": "Failed to get Azure credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            azure_credentials = response.json()
+
+            env_vars = {"AWS_ACCESS_KEY_ID": aws_credentials['accessKeyId'],
+                        "AWS_SECRET_ACCESS_KEY": aws_credentials['secretAccessKey'],
+                        "AWS_SESSION_TOKEN": aws_credentials['sessionToken'],
+                        "AZURE_TENANT_ID": azure_credentials['azureTenantId'],
+                        "AZURE_CLIENT_ID": azure_credentials['azureClientId'],
+                        "AZURE_CLIENT_SECRET": azure_credentials['azureClientSecret'],
+                        "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
                         }
 
             # Get cluster info from the backend

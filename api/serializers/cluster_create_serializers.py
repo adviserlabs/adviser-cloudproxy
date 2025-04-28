@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field, extend_schema_serializer
+from ..utils.constants import AWS_REGIONS, AZURE_REGIONS, AWS_INSTANCE_TYPES, AZURE_INSTANCE_TYPES
 
 @extend_schema_serializer(
     component_name="ClusterCreateSerializer"
@@ -48,3 +49,15 @@ class ClusterCreateSerializer(serializers.Serializer):
         if not value.name.endswith('.zip'):
             raise serializers.ValidationError("Only .zip files are allowed.")
         return value
+    def validate(self, attrs):
+        if (attrs["cloud"] == "aws"):
+            if (attrs["region"] not in AWS_REGIONS):
+                raise serializers.ValidationError(f"Invalid AWS region: {attrs['region']}. Valid regions are: {', '.join(AWS_REGIONS)}")
+            if (attrs["instance_type"] not in AWS_INSTANCE_TYPES):
+                raise serializers.ValidationError(f"Invalid AWS instance type: {attrs['instance_type']}. Valid instance types are: {', '.join(AWS_INSTANCE_TYPES)}")
+        elif (attrs["cloud"] == "azure"):
+            if (attrs["region"] not in AZURE_REGIONS):
+                raise serializers.ValidationError(f"Invalid Azure region: {attrs['region']}. Valid regions are: {', '.join(AZURE_REGIONS)}")
+            if (attrs["instance_type"] not in AZURE_INSTANCE_TYPES):
+                raise serializers.ValidationError(f"Invalid Azure instance type: {attrs['instance_type']}. Valid instance types are: {', '.join(AZURE_INSTANCE_TYPES)}")
+        return attrs

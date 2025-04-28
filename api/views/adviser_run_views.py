@@ -62,9 +62,23 @@ class AdviserRunView(APIView):
             aws_credentials = response.json()
             logger.info(f"AWS credentials: {aws_credentials}")
 
-            env_vars = {"AWS_ACCESS_KEY_ID": aws_credentials["accessKeyId"], 
-                        "AWS_SECRET_ACCESS_KEY": aws_credentials["secretAccessKey"],
-                        "AWS_SESSION_TOKEN": aws_credentials["sessionToken"]
+            # Get azure credentials from backend
+            response = requests.get(f"{BACKEND_URL}/api/v1/get-azure-credential",
+                                headers={
+                                    "Authorization": f"Bearer {request.auth}"
+                                })
+            if (response.status_code != 200): 
+                logger.error(f"Failed to get Azure credentials: {response.status_code} {response.text}")
+                return Response({"error": "Failed to get Azure credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            azure_credentials = response.json()
+
+            env_vars = {"AWS_ACCESS_KEY_ID": aws_credentials['accessKeyId'],
+                        "AWS_SECRET_ACCESS_KEY": aws_credentials['secretAccessKey'],
+                        "AWS_SESSION_TOKEN": aws_credentials['sessionToken'],
+                        "AZURE_TENANT_ID": azure_credentials['azureTenantId'],
+                        "AZURE_CLIENT_ID": azure_credentials['azureClientId'],
+                        "AZURE_CLIENT_SECRET": azure_credentials['azureClientSecret'],
+                        "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
                         }
 
             # Get cluster info from the backend
@@ -93,16 +107,18 @@ class AdviserRunView(APIView):
             logger.info(f"Job created: {response.json()}")
             job_id = response.json()["job"]["id"]
 
-            # TODO: Need to update Cluster Status to INUSE at start, then READY at completion of job!
-
-            def on_process_complete():
+            def on_process_complete(exit_code):
                 logger.info(f"Job completed for {job_id}")
-                  
-                # Update the job status to 'COMPLETED' via PATCH request
+                if exit_code != 0:
+                    new_status = "ERROR"
+                    logger.info(f"Job failed with exit code {exit_code}")
+                else:
+                    new_status = "COMPLETED"
+                # Update the job status via PATCH request
                 job_status_url = f"{BACKEND_URL}/api/v1/jobs/{job_id}/status"
                 response = requests.patch(
                     job_status_url,
-                    json={"status": "COMPLETED"},
+                    json={"status": new_status},
                     headers={
                         "Authorization": f"Bearer {request.auth}"
                     }
@@ -126,8 +142,8 @@ class AdviserRunView(APIView):
                 )
                 # Start a thread to monitor process completion
                 def monitor_process():
-                    process.wait()
-                    on_process_complete()
+                    exit_code = process.wait()
+                    on_process_complete(exit_code)
                 
                 Thread(target=monitor_process, daemon=True).start()
 

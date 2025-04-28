@@ -22,15 +22,14 @@ def parse_arguments():
     return setup_command, workdir, cloud, instance_type, region, cluster_name
 
 setup_command, workdir, cloud, instance_type, region, cluster_name = parse_arguments()
-print(f"setup_command: {setup_command}")
-print(f"workdir: {workdir}")
-print(f"cloud: {cloud}")
-print(f"instance_type: {instance_type}")
-print(f"region: {region}")
-print(f"cluster_name: {cluster_name}")
+print(f"setup_command: {setup_command}", flush=True)
+print(f"workdir: {workdir}", flush=True)
+print(f"cloud: {cloud}", flush=True)
+print(f"instance_type: {instance_type}", flush=True)
+print(f"region: {region}", flush=True)
+print(f"cluster_name: {cluster_name}", flush=True)
 cloud = AWS() if cloud.lower() == "aws" else Azure()
 task = Task(setup=setup_command, workdir=workdir)
-print(f"task: {task}")
 task.set_resources(
     Resources(cloud=cloud, instance_type=instance_type, region=region))
 launch(task, cluster_name=cluster_name)
