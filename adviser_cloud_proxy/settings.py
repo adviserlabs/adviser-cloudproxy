@@ -25,7 +25,7 @@ SECRET_KEY = os.environ.get("SECRET_KEY")
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get("LOG_LEVEL") == "DEBUG"
 
-ALLOWED_HOSTS = [os.environ.get("PRIVATE_IP"), "acp.adviser.sh"]
+ALLOWED_HOSTS = [os.environ.get("PRIVATE_IP"), "acp.adviser.sh", "localhost", "127.0.0.1"]
 
 
 # Application definition

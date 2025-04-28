@@ -93,6 +93,8 @@ class AdviserRunView(APIView):
             logger.info(f"Job created: {response.json()}")
             job_id = response.json()["job"]["id"]
 
+            # TODO: Need to update Cluster Status to INUSE at start, then READY at completion of job!
+
             def on_process_complete():
                 logger.info(f"Job completed for {job_id}")
                   
