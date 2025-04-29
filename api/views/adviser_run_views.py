@@ -90,6 +90,20 @@ class AdviserRunView(APIView):
             cluster_info = response.json()['cluster']
             logger.info(f"Cluster info: {cluster_info}")
 
+            # Mark cluster as INUSE
+            cluster_status_url = f"{BACKEND_URL}/api/v1/clusters/{job_run_info['cluster_id']}/status"
+            response = requests.patch(
+                cluster_status_url,
+                json={"status": "INUSE"},
+                headers={
+                    "Authorization": f"Bearer {request.auth}"
+                }
+            )
+            if response.status_code != 200:
+                logger.error(f"Failed to update cluster status to INUSE for {job_run_info['cluster_id']}")
+                return Response({"message": "Failed to update cluster status", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
+            logger.info(f"Cluster status updated to INUSE for {job_run_info['cluster_id']}")
+
             # Create job record in the database
             response = requests.post(f"{BACKEND_URL}/api/v1/jobs", json={
                 "setup": cluster_info["setup"],
