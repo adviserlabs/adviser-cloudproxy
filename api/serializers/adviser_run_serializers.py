@@ -42,37 +42,19 @@ class AdviserRunSerializer(serializers.Serializer):
         help_text="Working directory path within the cluster"
     )
 
-    aws_access_key_id = serializers.CharField(
-        required=False,
-        help_text="AWS Access Key ID (required when cloud is 'aws')",
-        write_only=True
-    )
-
-    aws_secret_access_key = serializers.CharField(
-        required=False,
-        help_text="AWS Secret Access Key (required when cloud is 'aws')",
-        write_only=True
-    )
-
-    aws_session_token = serializers.CharField(
-        required=False,
-        help_text="AWS Session Token (required when cloud is 'aws')",
-        write_only=True
-    )
-
     mount = serializers.CharField(
         required=False,
         help_text="Path to mount data"
     )
 
-    bucket_name = serializers.CharField(
-        required=False,
-        help_text="S3 bucket name or Azure Storage for data"
-    )
-
     setup = serializers.CharField(
             required=False,
             help_text="Setup command(s) to initialise the cluster before running the Run Job"
+    )
+
+    clean = serializers.BooleanField(
+            required=True,
+            help_text="Clean up the cluster after the run is complete"
     )
 
     zip_file = serializers.FileField(

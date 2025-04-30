@@ -8,8 +8,8 @@ sys.path.append(grandparent_dir)
 from private_skypilot.sky import Task, Resources, AWS, Azure, exec, Storage, StoreType, StorageMode
 
 def parse_arguments():
-    if len(sys.argv) != 9:
-        print("Usage: python adviser_run_worker.py <run_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <mount> <bucket_name>")
+    if len(sys.argv) != 10:
+        print("Usage: python adviser_run_worker.py <run_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <mount> <bucket_name> <clean>")
         sys.exit(1)
     run_command = sys.argv[1]
     workdir = sys.argv[2]
@@ -19,11 +19,13 @@ def parse_arguments():
     cluster_name = sys.argv[6]
     mount = sys.argv[7]
     bucket_name = sys.argv[8]
+    clean = sys.argv[9]
     
-    return run_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name
+    return run_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean
 
 def main():
-    run_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name = parse_arguments()
+    run_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean = parse_arguments()
+    clean = True if clean.lower() == "true" else False
     task = Task(run=run_command)
     if cloud.lower() == "aws":
         cloud = AWS()
@@ -36,7 +38,7 @@ def main():
     #     task.set_storage_mounts({
     #             f'~/adviser_workdir/{mount}': storage
     #             })  
-    exec(task, cluster_name=cluster_name)
+    exec(task, cluster_name=cluster_name, down=clean)
 
 if __name__ == "__main__":
     main()
