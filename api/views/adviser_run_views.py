@@ -252,7 +252,7 @@ class AdviserRunView(APIView):
                     cluster_info["cloud"], cluster_info["instance_type"],
                     cluster_info["region"], cluster_info["name"],
                     job_run_info["mount"], job_run_info["bucket_name"],
-                    job_run_info["clean"]],
+                    str(job_run_info["clean"])],
                     env={**os.environ, **env_vars},
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
