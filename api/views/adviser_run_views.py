@@ -175,6 +175,7 @@ class AdviserRunView(APIView):
                     return Response({"message": "Failed to create job", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
                 job_id = response.json()["job"]["id"]
 
+                # Stream output from worker that provisions a new cluster and runs a command on it
                 def log_launch_worker_stream():
                     process = subprocess.Popen(
                       ["python3", "-u", "api/utils/adviser_run_launch_worker.py",
@@ -245,10 +246,13 @@ class AdviserRunView(APIView):
             logger.info(f"Job created: {response.json()}")
             job_id = response.json()["job"]["id"]
             
+            # Stream output from worker that executes a command on an existing cluster
+            # Combine setup and run commands using bash subshells
+            setup_and_run_cmd = f"( {cluster_info['setup']} ) && ( {job_run_info['run']} )"
             def log_exec_worker_stream():
                 process = subprocess.Popen(
                     ["python3", "-u", "api/utils/adviser_run_exec_worker.py",
-                    job_run_info["run"], job_run_info["work_dir"], 
+                    setup_and_run_cmd, job_run_info["work_dir"],
                     cluster_info["cloud"], cluster_info["instance_type"],
                     cluster_info["region"], cluster_info["name"],
                     job_run_info["mount"], job_run_info["bucket_name"],

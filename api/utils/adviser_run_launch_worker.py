@@ -7,6 +7,14 @@ sys.path.append(grandparent_dir)
 
 from private_skypilot.sky import Task, AWS, Azure, Resources, launch
 
+"""
+Worker script that provisions a new cloud cluster and runs a command on it.
+
+This script uses SkyPilot's launch function to create a new cloud cluster with the
+specified resources, run a setup command followed by the main command, and optionally
+terminate the cluster when the command completes. Output is streamed back to the caller.
+"""
+
 def parse_arguments():
     if len(sys.argv) != 11:
         print("Usage: python adviser_run_worker.py <run_command> <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <mount> <bucket_name> <clean>")

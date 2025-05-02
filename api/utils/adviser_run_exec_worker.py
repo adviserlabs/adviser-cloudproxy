@@ -7,6 +7,14 @@ sys.path.append(grandparent_dir)
 
 from private_skypilot.sky import Task, Resources, AWS, Azure, exec, Storage, StoreType, StorageMode
 
+"""
+Worker script that executes a command on an existing cloud cluster.
+
+This script uses SkyPilot's exec function to run a command on an already provisioned 
+cloud cluster. It streams the output back to the caller and can optionally 
+terminate the cluster when the command completes.
+"""
+
 def parse_arguments():
     if len(sys.argv) != 10:
         print("Usage: python adviser_run_worker.py <run_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <mount> <bucket_name> <clean>")
