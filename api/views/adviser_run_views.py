@@ -37,6 +37,7 @@ class AdviserRunView(APIView):
                     "cloud": "aws",
                     "region": "us-west-2",
                     "instance_type": "p3.2xlarge",
+                    "setup": "pip check",
                     "run_command": "python train.py",
                     "zip_file": "binary file content",
                     "work_dir": "/workdir",
@@ -231,7 +232,7 @@ class AdviserRunView(APIView):
 
             # Create job record in the database
             response = requests.post(f"{BACKEND_URL}/api/v1/jobs", json={
-                "setup": cluster_info["setup"],
+                "setup": job_run_info["setup"],
                 "run": job_run_info["run"],
                 "workDir": job_run_info["work_dir"],
                 "mount": job_run_info["mount"],
@@ -248,7 +249,7 @@ class AdviserRunView(APIView):
             
             # Stream output from worker that executes a command on an existing cluster
             # Combine setup and run commands using bash subshells
-            setup_and_run_cmd = f"( {cluster_info['setup']} ) && ( {job_run_info['run']} )"
+            setup_and_run_cmd = f"( {job_run_info['setup']} ) && ( {job_run_info['run']} )"
             def log_exec_worker_stream():
                 process = subprocess.Popen(
                     ["python3", "-u", "api/utils/adviser_run_exec_worker.py",
