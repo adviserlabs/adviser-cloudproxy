@@ -52,7 +52,7 @@ class AdviserRunSerializer(serializers.Serializer):
             help_text="Setup command(s) to initialise the cluster before running the Run Job"
     )
 
-    clean = serializers.BooleanField(
+    clean = serializers.CharField(
             required=True,
             help_text="Clean up the cluster after the run is complete"
     )
@@ -78,8 +78,6 @@ class AdviserRunSerializer(serializers.Serializer):
             attrs['work_dir'] = ""
         if "mount" not in attrs:
             attrs['mount'] = ""
-        if "bucket_name" not in attrs:
-            attrs['bucket_name'] = ""
         if "setup" not in attrs:
             attrs['setup'] = ""
         return attrs

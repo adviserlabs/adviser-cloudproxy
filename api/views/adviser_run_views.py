@@ -15,6 +15,10 @@ from ..utils.constants import WORK_DIR_UPLOADS_DIR
 from ..utils.file_utils import unzip_and_rename
 from django.core.files.storage import default_storage
 from django.core.files.base import ContentFile
+from private_skypilot.sky import Storage, StoreType, StorageMode
+from ..utils.store_utils import add_store_with_retries
+import hashlib
+import base64
 
 
 class AdviserRunView(APIView):
@@ -80,6 +84,8 @@ class AdviserRunView(APIView):
                         "AZURE_CLIENT_ID": azure_credentials['azureClientId'],
                         "AZURE_CLIENT_SECRET": azure_credentials['azureClientSecret'],
                         "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
+                        "BACKEND_URL": BACKEND_URL,
+                        "ACCESS_TOKEN": request.auth,
                         }
             def on_process_complete(exit_code, cluster_id, job_id, clean=False):
                 logger.info(f"Job completed for {job_id}")
@@ -115,7 +121,7 @@ class AdviserRunView(APIView):
                     }
                 )
                 if response.status_code != 200:
-                    logger.error(f"Failed to update cluster status to READY for {cluster_id}")
+                    logger.error(f"Failed to update cluster status to {new_status} for {cluster_id}")
             if (job_run_info["force_create"]):
                 logger.info("Force creating cluster")
                 # Create a cluster and a job in backend
@@ -161,8 +167,7 @@ class AdviserRunView(APIView):
                 }, headers={
                     "Authorization": f"Bearer {request.auth}"
                 })
-
-                if response.status_code != 200:
+                if response.status_code not in [200, 201]:
                     logger.error(f"Failed to create job for {cluster_id}")
                     # Mark cluster as DELETED
                     cluster_status_url = f"{BACKEND_URL}/api/v1/clusters/{cluster_id}/status"
@@ -176,6 +181,25 @@ class AdviserRunView(APIView):
                     return Response({"message": "Failed to create job", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
                 job_id = response.json()["job"]["id"]
 
+                if job_run_info["mount"] != "":
+                    if cluster_info["cloud"] == "aws":
+                        bucket_name = f"adviser-{aws_credentials['accessKeyId']}-c{cluster_id}-j{job_id}".lower()
+                    elif cluster_info["cloud"] == "azure":
+                        client_hash = hashlib.sha256(azure_credentials['azureClientId'].encode()).hexdigest()[:10]  # 10 hex chars
+                        bucket_name = f"adv{client_hash}c{cluster_id}j{job_id}"[:24].lower()
+                    # Update bucket name in backend database
+                    update_bucket_name_url = f"{BACKEND_URL}/api/v1/jobs/{job_id}/bucket"
+                    response = requests.patch(
+                        update_bucket_name_url,
+                        json={"bucketName": bucket_name},
+                        headers={
+                            "Authorization": f"Bearer {request.auth}"
+                        }
+                    )
+                    if response.status_code != 200:
+                        logger.error(f"Failed to update bucket name for job {job_id}")
+                    logger.info("Bucket name updated in backend database")
+
                 # Stream output from worker that provisions a new cluster and runs a command on it
                 def log_launch_worker_stream():
                     process = subprocess.Popen(
@@ -184,8 +208,8 @@ class AdviserRunView(APIView):
                       job_run_info["work_dir"], 
                       cluster_info["cloud"], cluster_info["instance_type"],
                       cluster_info["region"], cluster_info["name"],
-                      job_run_info["mount"], job_run_info["bucket_name"],
-                      str(job_run_info["clean"])],  
+                      job_run_info["mount"], bucket_name,
+                      str(job_run_info["clean"]), str(job_id)],  
                       env={**os.environ, **env_vars},
                       stdout=subprocess.PIPE,
                       stderr=subprocess.STDOUT,
@@ -195,7 +219,7 @@ class AdviserRunView(APIView):
                     # Start a thread to monitor process completion
                     def monitor_process():
                         exit_code = process.wait()
-                        on_process_complete(exit_code, cluster_info['id'], job_id, clean=True)
+                        on_process_complete(exit_code, cluster_info['id'], job_id, clean=job_run_info["clean"].lower() == "true")
                     
                     Thread(target=monitor_process, daemon=True).start()
 
@@ -246,6 +270,26 @@ class AdviserRunView(APIView):
                 return Response({"message": "Failed to create job", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
             logger.info(f"Job created: {response.json()}")
             job_id = response.json()["job"]["id"]
+
+            if job_run_info["mount"] != "":
+                if cluster_info["cloud"] == "aws":
+                    bucket_name = f"adviser-{aws_credentials['accessKeyId']}-c{job_run_info['cluster_id']}-j{job_id}".lower()
+                elif cluster_info["cloud"] == "azure":
+                    client_hash = hashlib.sha256(azure_credentials['azureClientId'].encode()).hexdigest()[:10]  # 10 hex chars
+                    bucket_name = f"adv{client_hash}c{job_run_info["cluster_id"]}j{job_id}"[:24].lower()
+
+                # Update bucket name in backend database
+                update_bucket_name_url = f"{BACKEND_URL}/api/v1/jobs/{job_id}/bucket"
+                response = requests.patch(
+                    update_bucket_name_url,
+                    json={"bucketName": bucket_name},
+                    headers={
+                        "Authorization": f"Bearer {request.auth}"
+                    }
+                )
+                if response.status_code != 200:
+                    logger.error(f"Failed to update bucket name for job {job_id}")
+                logger.info("Bucket name updated in backend database")
             
             # Stream output from worker that executes a command on an existing cluster
             # Combine setup and run commands using bash subshells
@@ -256,8 +300,8 @@ class AdviserRunView(APIView):
                     setup_and_run_cmd, job_run_info["work_dir"],
                     cluster_info["cloud"], cluster_info["instance_type"],
                     cluster_info["region"], cluster_info["name"],
-                    job_run_info["mount"], job_run_info["bucket_name"],
-                    str(job_run_info["clean"])],
+                    job_run_info["mount"], bucket_name,
+                    "false", str(job_id)],
                     env={**os.environ, **env_vars},
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
