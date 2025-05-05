@@ -276,7 +276,7 @@ class AdviserRunView(APIView):
                     bucket_name = f"adviser-{aws_credentials['accessKeyId']}-c{job_run_info['cluster_id']}-j{job_id}".lower()
                 elif cluster_info["cloud"] == "azure":
                     client_hash = hashlib.sha256(azure_credentials['azureClientId'].encode()).hexdigest()[:10]  # 10 hex chars
-                    bucket_name = f"adv{client_hash}c{job_run_info["cluster_id"]}j{job_id}"[:24].lower()
+                    bucket_name = f"adv{client_hash}c{job_run_info['cluster_id']}j{job_id}"[:24].lower()
 
                 # Update bucket name in backend database
                 update_bucket_name_url = f"{BACKEND_URL}/api/v1/jobs/{job_id}/bucket"
