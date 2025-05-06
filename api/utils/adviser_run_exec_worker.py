@@ -37,7 +37,7 @@ def parse_arguments():
 def main():
     run_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id = parse_arguments()
     clean = True if clean.lower() == "true" else False
-    task = Task(run=run_command)
+    task = Task(run=run_command, workdir=workdir)
     if cloud.lower() == "aws":
         cloud_provider = AWS()
     elif cloud.lower() == "azure":

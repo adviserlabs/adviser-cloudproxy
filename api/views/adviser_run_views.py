@@ -271,6 +271,18 @@ class AdviserRunView(APIView):
             logger.info(f"Job created: {response.json()}")
             job_id = response.json()["job"]["id"]
 
+            # Save the uploaded zip file
+            zip_file = request.FILES['zip_file']
+            zip_file_path = f"{WORK_DIR_UPLOADS_DIR}/job_{job_id}_workdir_{zip_file.name}"
+            default_storage.save(zip_file_path, ContentFile(zip_file.read()))
+
+            # Unzip the file and rename the unzipped folder to {cluster_info['name']}_workdir
+            unzip_and_rename(zip_file_path, f"job_{job_id}")
+
+            # Get the path to the unzipped folder
+            unzipped_folder_path = f"{WORK_DIR_UPLOADS_DIR}/job_{job_id}_workdir"
+            job_run_info['work_dir'] = unzipped_folder_path
+
             if job_run_info["mount"] != "":
                 if cluster_info["cloud"] == "aws":
                     bucket_name = f"adviser-{aws_credentials['accessKeyId']}-c{job_run_info['cluster_id']}-j{job_id}".lower()
