@@ -21,9 +21,8 @@ SECRET_KEY=***REMOVED***
 
 ### Installation Steps
 ```bash
-git clone --recurse-submodules git@github.com:adviserlabs/adviser-cloudproxy.git
-# Git pull along with submodules
-git submodule update --init --recursive
+# sudo dnf -y install git python # may be needed first
+git clone --recurse-submodules git@github.com:adviserlabs/adviser-cloudproxy.git && cd adviser-cloudproxy
 
 # Set up Django
 python -m venv venv  # First time only
