@@ -84,7 +84,7 @@ class AdviserRunView(APIView):
                         "AZURE_CLIENT_ID": azure_credentials['azureClientId'],
                         "AZURE_CLIENT_SECRET": azure_credentials['azureClientSecret'],
                         "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
-                        "ACCESS_TOKEN": request.auth,
+                        "ACCESS_TOKEN": str(request.auth),
                         }
             def on_process_complete(exit_code, cluster_id, job_id, clean=False):
                 logger.info(f"Job completed for {job_id}")

@@ -8,7 +8,8 @@ sys.path.append(grandparent_dir)
 from private_skypilot.sky import Task, AWS, Azure, Resources, launch, Storage, StorageMode, StoreType
 from api.utils.store_utils import add_store_with_retries
 import requests
-from ..services import job_service
+# Use absolute import instead of relative import
+from api.services import job_service
 
 """
 Worker script that provisions a new cloud cluster and runs a command on it.
