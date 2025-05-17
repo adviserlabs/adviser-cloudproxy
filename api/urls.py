@@ -6,7 +6,9 @@ from .views import (
     JobView, JobStatusView, JobBucketView, JobAzureStorageView
 )
 from .views.health_view import HealthCheckView
-from .views.auth_view import AuthCheckView
+from .views.auth_view import (
+    AuthCheckView, LoginView, RefreshTokenView, RevokeRefreshTokenView
+)
 
 urlpatterns = [
     # Original endpoints
@@ -15,6 +17,11 @@ urlpatterns = [
     path('v1/job/run/', AdviserRunView.as_view()),
     path('health/', HealthCheckView.as_view()),
     path('auth/', AuthCheckView.as_view()),
+    
+    # Authentication endpoints
+    path('v1/login/', LoginView.as_view()),
+    path('v1/refresh-token/', RefreshTokenView.as_view()),
+    path('v1/revoke-refresh-token/', RevokeRefreshTokenView.as_view()),
     
     # New endpoints to replace BACKEND_URL API calls
     path('v1/access-key/', AccessKeyView.as_view()),
