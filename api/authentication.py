@@ -16,6 +16,14 @@ class JWTUser:
     @property
     def is_authenticated(self):
         return self._is_authenticated
+        
+class JWTToken:
+    def __init__(self, token, payload):
+        self.token = token
+        self.payload = payload
+        
+    def __str__(self):
+        return self.token
 
 class JWTAuthentication(authentication.BaseAuthentication):
     # List of paths that don't require authentication
@@ -58,10 +66,12 @@ class JWTAuthentication(authentication.BaseAuthentication):
 
         try:
             # Decode the JWT token
-            payload, token = self.decode_jwt(token)
+            payload, raw_token = self.decode_jwt(token)
             # Attach the decoded payload as user (this is now `request.user`)
             user = JWTUser(payload)
-            return (user, token)  # Return payload and token
+            # Create a token object with both token and payload (this is now `request.auth`)
+            auth_token = JWTToken(raw_token, payload)
+            return (user, auth_token)  # Return user and token object
 
         except Exception as e:
             raise exceptions.AuthenticationFailed(f'Unable to parse token: {str(e)}')
@@ -70,15 +80,20 @@ class JWTAuthentication(authentication.BaseAuthentication):
         try:
             # Fetch the public key from Auth0 to verify the JWT
             header = jwt.get_unverified_header(token)
+            logger.debug(f"Token header: {header}")
             rsa_key = {}
 
             if 'kid' not in header:
+                logger.error("Token header missing 'kid' field")
                 raise exceptions.AuthenticationFailed('Authorization malformed')
 
             # Get the key from Auth0 based on the 'kid'
             try:
-                response = requests.get(f"{settings.AUTH0_ISSUER}/.well-known/jwks.json")
+                jwks_url = f"{settings.AUTH0_ISSUER}/.well-known/jwks.json"
+                logger.debug(f"Fetching JWKS from: {jwks_url}")
+                response = requests.get(jwks_url)
                 jwks = response.json()
+                logger.debug(f"JWKS response status: {response.status_code}")
 
                 for key in jwks['keys']:
                     if key['kid'] == header['kid']:
@@ -89,32 +104,85 @@ class JWTAuthentication(authentication.BaseAuthentication):
                             'n': key['n'],
                             'e': key['e']
                         }
+                        logger.debug(f"Found matching key with kid: {key['kid']}")
 
             except requests.exceptions.RequestException as e:
+                logger.error(f"Failed to fetch JWKS: {str(e)}")
                 raise exceptions.AuthenticationFailed('Unable to find appropriate key')
 
             if not rsa_key:
+                logger.error(f"No matching key found for kid: {header.get('kid')}")
                 raise exceptions.AuthenticationFailed('Unable to find appropriate key')
 
             # Strip any trailing slash from ISSUER_BASE_URL to match token's "iss"
             issuer = settings.AUTH0_ISSUER
+            
+            # Get unverified payload to check what claims are in the token
+            try:
+                unverified_payload = jwt.get_unverified_claims(token)
+                logger.debug(f"Unverified token claims: {unverified_payload}")
+                logger.debug(f"Token 'aud' claim: {unverified_payload.get('aud')}")
+                logger.debug(f"Expected audience: {settings.AUTH0_AUDIENCE}")
+                logger.debug(f"Token 'iss' claim: {unverified_payload.get('iss')}")
+                logger.debug(f"Expected issuer: {issuer}")
+            except Exception as e:
+                logger.error(f"Failed to decode unverified claims: {str(e)}")
 
-            # Validate the JWT token using Auth0's public key
+            # Get expected audience and issuer from settings
+            expected_audience = settings.AUTH0_AUDIENCE
+            expected_issuer = issuer
+            
+            # Get the unverified claims to check audience and issuer
+            unverified_payload = jwt.get_unverified_claims(token)
+            token_audience = unverified_payload.get('aud')
+            token_issuer = unverified_payload.get('iss')
+
+            # Check if we need to adjust expected values to match the token
+            # For audience, it might be a string or list in the token
+            if isinstance(token_audience, list) and expected_audience not in token_audience:
+                logger.warning(f"Token audience {token_audience} does not match expected {expected_audience}")
+                # If token audience is API identifier without protocol, try adding 'https://'
+                if any(aud.replace('https://', '') == expected_audience.replace('https://', '') for aud in token_audience):
+                    logger.info("Using audience from token instead of settings")
+                    expected_audience = token_audience
+            elif isinstance(token_audience, str) and expected_audience != token_audience:
+                logger.warning(f"Token audience {token_audience} does not match expected {expected_audience}")
+                # If they differ only by protocol (http vs https), use the token's version
+                if token_audience.replace('https://', '') == expected_audience.replace('https://', ''):
+                    logger.info("Using audience from token instead of settings")
+                    expected_audience = token_audience
+            
+            # For issuer, check if they differ only by trailing slash
+            if token_issuer and expected_issuer and token_issuer != expected_issuer:
+                logger.warning(f"Token issuer {token_issuer} does not match expected {expected_issuer}")
+                token_issuer_normalized = token_issuer[:-1] if token_issuer.endswith('/') else token_issuer
+                expected_issuer_normalized = expected_issuer[:-1] if expected_issuer.endswith('/') else expected_issuer
+                
+                if token_issuer_normalized == expected_issuer_normalized:
+                    logger.info("Using issuer from token instead of settings")
+                    expected_issuer = token_issuer
+            
+            # Validate the JWT token using Auth0's public key with possibly adjusted values
+            logger.debug(f"Decoding token with audience={expected_audience}, issuer={expected_issuer}")
             payload = jwt.decode(
                 token,
                 rsa_key,
                 algorithms=['RS256'],
-                audience=settings.AUTH0_AUDIENCE,
-                issuer=issuer  # Use the stripped version here
+                audience=expected_audience,
+                issuer=expected_issuer
             )
+            logger.debug(f"Token successfully decoded with payload: {payload}")
 
             return (payload, token)  # return the decoded payload and the token itself
 
         except jwt.ExpiredSignatureError:
+            logger.error("Token has expired")
             raise exceptions.AuthenticationFailed('token is expired')
-        except jwt.JWTClaimsError:
-            raise exceptions.AuthenticationFailed('Incorrect claims, please check the audience and issuer')
+        except jwt.JWTClaimsError as e:
+            logger.error(f"JWT claims error: {str(e)}")
+            raise exceptions.AuthenticationFailed(f'Incorrect claims, please check the audience and issuer: {str(e)}')
         except Exception as e:
+            logger.error(f"Token parsing failed with exception: {str(e)}")
             raise exceptions.AuthenticationFailed(f'Unable to parse token: {str(e)}')
             
     # Methods for OpenAPI schema

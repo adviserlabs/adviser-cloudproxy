@@ -5,6 +5,7 @@ from rest_framework import status
 from drf_spectacular.utils import extend_schema
 from ..services import azure_service
 from ..serializers import AzureCredentialResponseSerializer
+from ..utils import get_user_id_from_request
 
 class AzureCredentialView(APIView):
     """
@@ -19,7 +20,7 @@ class AzureCredentialView(APIView):
         description="Get Azure credentials for the authenticated user"
     )
     def get(self, request):
-        user_id = request.auth.payload.get('sub')
+        user_id = get_user_id_from_request(request)
         try:
             azure_credentials = azure_service.get_azure_credentials(user_id)
             serializer = AzureCredentialResponseSerializer(azure_credentials)

@@ -20,6 +20,7 @@ from ..utils.store_utils import add_store_with_retries
 import hashlib
 import base64
 from ..services import aws_service, azure_service, cluster_service, job_service
+from ..utils import get_user_id_from_request
 
 
 class AdviserRunView(APIView):
@@ -62,7 +63,7 @@ class AdviserRunView(APIView):
             logger.info(f"Job run info: {job_run_info}")
             # Get AWS credentials from local service
             try:
-                user_id = request.auth.payload.get('sub')
+                user_id = get_user_id_from_request(request)
                 aws_credentials = aws_service.get_aws_credentials(user_id)
                 logger.info(f"AWS credentials: {aws_credentials}")
             except Exception as e:

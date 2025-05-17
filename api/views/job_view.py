@@ -12,6 +12,7 @@ from ..serializers import (
     JobSerializer
 )
 from drf_spectacular.utils import extend_schema, OpenApiParameter
+from ..utils import get_user_id_from_request
 
 class JobView(APIView):
     """
@@ -27,7 +28,7 @@ class JobView(APIView):
         description="Create a new job with the specified configuration"
     )
     def post(self, request):
-        user_id = request.auth.payload.get('sub')
+        user_id = get_user_id_from_request(request)
         
         try:
             # Validate request data

@@ -11,6 +11,7 @@ import subprocess
 from threading import Thread
 import requests
 from ..services import aws_service, azure_service, cluster_service
+from ..utils import get_user_id_from_request
 
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 from drf_spectacular.types import OpenApiTypes
@@ -41,7 +42,7 @@ class ClusterDeleteView(APIView):
             logger = LoggerSingleton.get_logger()
             # Get AWS credentials from local service
             try:
-                user_id = request.auth.payload.get('sub')
+                user_id = get_user_id_from_request(request)
                 aws_credentials = aws_service.get_aws_credentials(user_id)
                 logger.info(f"AWS credentials: {aws_credentials}")
             except Exception as e:

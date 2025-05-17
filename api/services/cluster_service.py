@@ -165,5 +165,52 @@ class ClusterService:
             raise Exception(f"Error getting cluster: {str(e)}")
         finally:
             db.close()
+            
+    def get_clusters_for_user(self, user_id, include_deleted=False):
+        """Get all clusters for a specific user"""
+        db = next(get_db())
+        try:
+            # Build the query based on whether to include deleted clusters
+            if include_deleted:
+                query = text("""
+                    SELECT * FROM cluster 
+                    WHERE user_id = :user_id
+                    ORDER BY created_at DESC
+                """)
+            else:
+                query = text("""
+                    SELECT * FROM cluster 
+                    WHERE user_id = :user_id AND (deleted_at IS NULL OR status != 'DELETED')
+                    ORDER BY created_at DESC
+                """)
+                
+            clusters = db.execute(query, {"user_id": user_id}).fetchall()
+            
+            # Convert to list of dicts for easier serialization
+            cluster_list = []
+            for cluster in clusters:
+                cluster_dict = {
+                    "id": cluster.id,
+                    "name": cluster.name,
+                    "cloud": cluster.cloud,
+                    "org_id": cluster.org_id,
+                    "status": cluster.status,
+                    "work_dir": cluster.work_dir,
+                    "setup": cluster.setup,
+                    "user_id": cluster.user_id,
+                    "instance_type": cluster.instance_type,
+                    "region": cluster.region,
+                    "instance_count": cluster.instance_count,
+                    "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
+                    "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
+                }
+                cluster_list.append(cluster_dict)
+            
+            return cluster_list
+            
+        except Exception as e:
+            raise Exception(f"Error getting clusters for user: {str(e)}")
+        finally:
+            db.close()
 
 cluster_service = ClusterService()

@@ -5,6 +5,7 @@ from rest_framework import status
 from drf_spectacular.utils import extend_schema
 from ..services import aws_service
 from ..serializers import AccessKeyResponseSerializer
+from ..utils import get_user_id_from_request
 
 class AccessKeyView(APIView):
     """
@@ -19,7 +20,8 @@ class AccessKeyView(APIView):
         description="Get AWS credentials for the authenticated user"
     )
     def get(self, request):
-        user_id = request.auth.payload.get('sub')
+        # Get user ID from request using helper function
+        user_id = get_user_id_from_request(request)
         try:
             aws_credentials = aws_service.get_aws_credentials(user_id)
             serializer = AccessKeyResponseSerializer(aws_credentials)

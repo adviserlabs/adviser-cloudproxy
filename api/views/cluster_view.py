@@ -9,7 +9,9 @@ from ..serializers import (
     ClusterStatusUpdateSerializer, ClusterStatusUpdateResponseSerializer,
     ClusterSerializer
 )
-from drf_spectacular.utils import extend_schema, OpenApiParameter
+from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse
+from typing import List
+from ..utils import get_user_id_from_request
 
 class ClusterView(APIView):
     """
@@ -25,7 +27,7 @@ class ClusterView(APIView):
         description="Create a new cluster with the specified configuration"
     )
     def post(self, request):
-        user_id = request.auth.payload.get('sub')
+        user_id = get_user_id_from_request(request)
         
         try:
             # Validate request data
@@ -135,7 +137,7 @@ class UserClusterView(APIView):
         description="Get information about a specific cluster"
     )
     def get(self, request, cluster_id):
-        user_id = request.auth.payload.get('sub')
+        user_id = get_user_id_from_request(request)
         
         try:
             # Get cluster by ID for this user
@@ -150,4 +152,47 @@ class UserClusterView(APIView):
             return Response(
                 {"error": f"Failed to get cluster: {str(e)}"}, 
                 status=status.HTTP_404_NOT_FOUND
+            )
+            
+class UserClustersListView(APIView):
+    """
+    List all clusters for a user.
+    
+    This endpoint returns a list of all clusters for the authenticated user.
+    """
+    permission_classes = [IsAuthenticated]
+    
+    @extend_schema(
+        responses={
+            200: {"type": "object", "properties": {"clusters": {"type": "array", "items": {"$ref": "#/components/schemas/Cluster"}}}},
+            500: OpenApiResponse(description="Internal server error")
+        },
+        parameters=[
+            OpenApiParameter(
+                name="include_deleted",
+                description="Whether to include deleted clusters in the results",
+                required=False,
+                type=bool,
+                location=OpenApiParameter.QUERY
+            )
+        ],
+        description="Get a list of all clusters for the authenticated user"
+    )
+    def get(self, request):
+        user_id = get_user_id_from_request(request)
+        include_deleted = request.query_params.get('include_deleted', 'false').lower() == 'true'
+        
+        try:
+            # Get all clusters for this user
+            clusters = cluster_service.get_clusters_for_user(user_id, include_deleted)
+            
+            # Serialize the clusters
+            cluster_serializer = ClusterSerializer(clusters, many=True)
+            
+            return Response({"clusters": cluster_serializer.data})
+            
+        except Exception as e:
+            return Response(
+                {"error": f"Failed to get clusters: {str(e)}"}, 
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
