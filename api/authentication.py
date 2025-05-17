@@ -32,6 +32,9 @@ class JWTAuthentication(authentication.BaseAuthentication):
         '/api/v1/refresh-token/',
         '/api/v1/revoke-refresh-token/',
         '/health/',
+        '/api/schema/',
+        '/api/docs/',
+        '/api/redoc/',
         # '/api/v1/users/clusters/',  # No longer exempt
     ]
 
@@ -44,8 +47,8 @@ class JWTAuthentication(authentication.BaseAuthentication):
         # Comprehensive path checking for exempt paths
         current_path = request.path
         
-        # Check for login and token endpoints by path components
-        if '/login/' in current_path or '/refresh-token/' in current_path or '/revoke-refresh-token/' in current_path or current_path == '/health/':
+        # Check for login, token, and API docs endpoints by path components
+        if '/login/' in current_path or '/refresh-token/' in current_path or '/revoke-refresh-token/' in current_path or current_path == '/health/' or '/api/schema/' in current_path or '/api/docs/' in current_path or '/api/redoc/' in current_path:
             logger.debug(f"Bypassing authentication for exempt path (component match): {current_path}")
             return None
             

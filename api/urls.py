@@ -13,6 +13,7 @@ from .views.auth_view import (
 from .views.user_profile_view import (
     UserProfileView, UserProfileByIdView, GetUsersView
 )
+from .views.invite_view import InviteView
 
 urlpatterns = [
     # Original endpoints
@@ -49,4 +50,7 @@ urlpatterns = [
     path('v1/jobs/<int:job_id>/status/', JobStatusView.as_view()),
     path('v1/jobs/<int:job_id>/bucket/', JobBucketView.as_view()),
     path('v1/jobs/<int:job_id>/azure-storage/', JobAzureStorageView.as_view()),
+    
+    # User invite endpoint
+    path('v1/invite/', InviteView.as_view()),
 ]
