@@ -170,19 +170,11 @@ class ClusterService:
         """Get all clusters for a specific user"""
         db = next(get_db())
         try:
-            # Build the query based on whether to include deleted clusters
-            if include_deleted:
-                query = text("""
-                    SELECT * FROM cluster 
-                    WHERE user_id = :user_id
-                    ORDER BY created_at DESC
-                """)
-            else:
-                query = text("""
-                    SELECT * FROM cluster 
-                    WHERE user_id = :user_id AND (deleted_at IS NULL OR status != 'DELETED')
-                    ORDER BY created_at DESC
-                """)
+            query = text("""
+                SELECT * FROM cluster 
+                WHERE user_id = :user_id
+                ORDER BY created_at DESC
+            """)
                 
             clusters = db.execute(query, {"user_id": user_id}).fetchall()
             
