@@ -92,6 +92,12 @@ class UserProfileByIdView(APIView):
         try:
             # Get current user's organization
             curr_user_id = request.user.id
+            if user_id == 'clusters':
+                logger.error(f"URL pattern collision: Request for /api/v1/users/clusters/ was incorrectly routed to UserProfileByIdView")
+                return Response({"error": "URL pattern collision: This endpoint does not handle /clusters/ requests"}, 
+                               status=status.HTTP_404_NOT_FOUND)
+                               
+            logger.debug(f"Retrieving UserProfileByIdView user_id={user_id}")
             
             query_curr_user = """
             SELECT org_id FROM user WHERE id = %s

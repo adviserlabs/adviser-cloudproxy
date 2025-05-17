@@ -212,5 +212,182 @@ class ClusterService:
             raise Exception(f"Error getting clusters for user: {str(e)}")
         finally:
             db.close()
+            
+    def get_clusters_for_org(self, user_id, include_deleted=False):
+        """Get all clusters for a user's organization"""
+        db = next(get_db())
+        try:
+            # First get the user's org_id
+            user_query = text("SELECT org_id FROM user WHERE id = :user_id")
+            user_result = db.execute(user_query, {"user_id": user_id}).fetchone()
+            
+            if not user_result:
+                raise Exception("User not found")
+                
+            org_id = user_result[0]
+            
+            # Build the query based on whether to include deleted clusters
+            if include_deleted:
+                query = text("""
+                    SELECT * FROM cluster 
+                    WHERE org_id = :org_id
+                    ORDER BY created_at DESC
+                """)
+            else:
+                query = text("""
+                    SELECT * FROM cluster 
+                    WHERE org_id = :org_id AND (deleted_at IS NULL OR status != 'DELETED')
+                    ORDER BY created_at DESC
+                """)
+                
+            clusters = db.execute(query, {"org_id": org_id}).fetchall()
+            
+            # Convert to list of dicts for easier serialization
+            cluster_list = []
+            for cluster in clusters:
+                cluster_dict = {
+                    "id": cluster.id,
+                    "name": cluster.name,
+                    "cloud": cluster.cloud,
+                    "org_id": cluster.org_id,
+                    "status": cluster.status,
+                    "work_dir": cluster.work_dir,
+                    "setup": cluster.setup,
+                    "user_id": cluster.user_id,
+                    "instance_type": cluster.instance_type,
+                    "region": cluster.region,
+                    "instance_count": cluster.instance_count,
+                    "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
+                    "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
+                }
+                cluster_list.append(cluster_dict)
+            
+            return cluster_list
+            
+        except Exception as e:
+            raise Exception(f"Error getting clusters for organization: {str(e)}")
+        finally:
+            db.close()
+            
+    def get_clusters_for_org_user(self, admin_user_id, target_user_id, include_deleted=False):
+        """Get all clusters for a specific user within the admin's organization"""
+        db = next(get_db())
+        try:
+            # First verify the admin's org_id
+            admin_query = text("SELECT org_id FROM user WHERE id = :user_id")
+            admin_result = db.execute(admin_query, {"user_id": admin_user_id}).fetchone()
+            
+            if not admin_result:
+                raise Exception("Admin user not found")
+                
+            org_id = admin_result[0]
+            
+            # Then verify the target user belongs to the same org
+            target_query = text("SELECT org_id FROM user WHERE id = :user_id")
+            target_result = db.execute(target_query, {"user_id": target_user_id}).fetchone()
+            
+            if not target_result:
+                raise Exception("Target user not found")
+                
+            if target_result[0] != org_id:
+                raise Exception("Target user is not in the same organization")
+            
+            # Build the query based on whether to include deleted clusters
+            if include_deleted:
+                query = text("""
+                    SELECT * FROM cluster 
+                    WHERE user_id = :user_id AND org_id = :org_id
+                    ORDER BY created_at DESC
+                """)
+            else:
+                query = text("""
+                    SELECT * FROM cluster 
+                    WHERE user_id = :user_id AND org_id = :org_id 
+                    AND (deleted_at IS NULL OR status != 'DELETED')
+                    ORDER BY created_at DESC
+                """)
+                
+            clusters = db.execute(query, {
+                "user_id": target_user_id,
+                "org_id": org_id
+            }).fetchall()
+            
+            # Convert to list of dicts for easier serialization
+            cluster_list = []
+            for cluster in clusters:
+                cluster_dict = {
+                    "id": cluster.id,
+                    "name": cluster.name,
+                    "cloud": cluster.cloud,
+                    "org_id": cluster.org_id,
+                    "status": cluster.status,
+                    "work_dir": cluster.work_dir,
+                    "setup": cluster.setup,
+                    "user_id": cluster.user_id,
+                    "instance_type": cluster.instance_type,
+                    "region": cluster.region,
+                    "instance_count": cluster.instance_count,
+                    "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
+                    "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
+                }
+                cluster_list.append(cluster_dict)
+            
+            return cluster_list
+            
+        except Exception as e:
+            raise Exception(f"Error getting clusters for user in organization: {str(e)}")
+        finally:
+            db.close()
+            
+    def allocate_cluster(self, user_id):
+        """Find a READY cluster for the user and change its status to INUSE"""
+        db = next(get_db())
+        try:
+            # Find a READY cluster for this user
+            query = text("""
+                SELECT * FROM cluster 
+                WHERE user_id = :user_id AND status = 'READY' 
+                ORDER BY created_at DESC LIMIT 1
+            """)
+                
+            cluster = db.execute(query, {"user_id": user_id}).fetchone()
+            
+            if not cluster:
+                return None
+                
+            # Update the cluster status to INUSE
+            update_query = text("""
+                UPDATE cluster 
+                SET status = 'INUSE' 
+                WHERE id = :cluster_id
+            """)
+            
+            db.execute(update_query, {"cluster_id": cluster.id})
+            db.commit()
+            
+            # Convert to dict for easier serialization
+            cluster_dict = {
+                "id": cluster.id,
+                "name": cluster.name,
+                "cloud": cluster.cloud,
+                "org_id": cluster.org_id,
+                "status": "INUSE",  # Use the new status
+                "work_dir": cluster.work_dir,
+                "setup": cluster.setup,
+                "user_id": cluster.user_id,
+                "instance_type": cluster.instance_type,
+                "region": cluster.region,
+                "instance_count": cluster.instance_count,
+                "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
+                "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
+            }
+            
+            return cluster_dict
+            
+        except Exception as e:
+            db.rollback()
+            raise Exception(f"Error allocating cluster: {str(e)}")
+        finally:
+            db.close()
 
 cluster_service = ClusterService()

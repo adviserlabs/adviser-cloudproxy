@@ -3,6 +3,7 @@ from .views import (
     ClusterCreateView, ClusterDeleteView, AdviserRunView,
     AccessKeyView, AzureCredentialView, 
     ClusterView, ClusterStatusView, UserClusterView, UserClustersListView,
+    OrgClustersView, OrgUserClustersView, ClusterAllocateView,
     JobView, JobStatusView, JobBucketView, JobAzureStorageView
 )
 from .views.health_view import HealthCheckView, AuthDebugView
@@ -27,18 +28,23 @@ urlpatterns = [
     path('v1/refresh-token/', RefreshTokenView.as_view()),
     path('v1/revoke-refresh-token/', RevokeRefreshTokenView.as_view()),
     
+    # Cluster endpoints - must be defined before the 'users/<str:user_id>' catch-all route
+    path('v1/users/clusters/', UserClustersListView.as_view()),
+    path('v1/users/clusters/<int:cluster_id>/', UserClusterView.as_view()),
+    path('v1/users/cluster/allocate/', ClusterAllocateView.as_view()),
+    
     # User profile endpoints
     path('v1/user/profile/', UserProfileView.as_view()),
-    path('v1/users/<str:user_id>/', UserProfileByIdView.as_view()),
     path('v1/users/', GetUsersView.as_view()),
+    path('v1/users/<str:user_id>/', UserProfileByIdView.as_view()),  # This catch-all route must come last
     
     # New endpoints to replace BACKEND_URL API calls
     path('v1/access-key/', AccessKeyView.as_view()),
     path('v1/get-azure-credential/', AzureCredentialView.as_view()),
     path('v1/clusters/', ClusterView.as_view()),
     path('v1/clusters/<int:cluster_id>/status/', ClusterStatusView.as_view()),
-    path('v1/users/clusters/', UserClustersListView.as_view()),
-    path('v1/users/clusters/<int:cluster_id>/', UserClusterView.as_view()),
+    path('v1/clusters/org/', OrgClustersView.as_view()),
+    path('v1/clusters/org/<str:user_id>/', OrgUserClustersView.as_view()),
     path('v1/jobs/', JobView.as_view()),
     path('v1/jobs/<int:job_id>/status/', JobStatusView.as_view()),
     path('v1/jobs/<int:job_id>/bucket/', JobBucketView.as_view()),

@@ -5,7 +5,6 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from drf_spectacular.utils import extend_schema
 import traceback
 from ..utils.logger import LoggerSingleton
-from ..utils import get_user_id_from_request
 
 logger = LoggerSingleton.get_logger()
 

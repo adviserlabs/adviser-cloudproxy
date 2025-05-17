@@ -32,11 +32,14 @@ class JWTAuthentication(authentication.BaseAuthentication):
         '/api/v1/refresh-token/',
         '/api/v1/revoke-refresh-token/',
         '/health/',
+        # '/api/v1/users/clusters/',  # No longer exempt
     ]
 
     def authenticate(self, request):
-        # Skip authentication for exempt paths
+        # Enhanced debug logging for authentication
         logger.debug(f"Request path: {request.path}")
+        logger.debug(f"Request method: {request.method}")
+        logger.debug(f"Request headers: {dict(request.headers)}")
         
         # Comprehensive path checking for exempt paths
         current_path = request.path
@@ -53,9 +56,11 @@ class JWTAuthentication(authentication.BaseAuthentication):
                 return None
 
         auth = request.headers.get('Authorization', None)
+        logger.debug(f"Authorization header: {auth if auth else 'None'}")
         
         if not auth:
-            return None  # No token, skip authentication
+            logger.warning(f"No Authorization header found for {request.path}")
+            raise exceptions.AuthenticationFailed('Authentication credentials were not provided')
         
         parts = auth.split()
 
@@ -74,6 +79,8 @@ class JWTAuthentication(authentication.BaseAuthentication):
             return (user, auth_token)  # Return user and token object
 
         except Exception as e:
+            logger.error(f"Authentication failure for {request.path}: {str(e)}")
+            logger.error(f"Headers: {dict(request.headers)}")
             raise exceptions.AuthenticationFailed(f'Unable to parse token: {str(e)}')
 
     def decode_jwt(self, token):
@@ -133,9 +140,15 @@ class JWTAuthentication(authentication.BaseAuthentication):
             expected_issuer = issuer
             
             # Get the unverified claims to check audience and issuer
-            unverified_payload = jwt.get_unverified_claims(token)
-            token_audience = unverified_payload.get('aud')
-            token_issuer = unverified_payload.get('iss')
+            try:
+                unverified_payload = jwt.get_unverified_claims(token)
+                token_audience = unverified_payload.get('aud')
+                token_issuer = unverified_payload.get('iss')
+                logger.debug(f"Token audience: {token_audience}")
+                logger.debug(f"Token issuer: {token_issuer}")
+            except Exception as e:
+                logger.error(f"Failed to get unverified claims: {str(e)}")
+                raise exceptions.AuthenticationFailed(f'Failed to parse token claims: {str(e)}')
 
             # Check if we need to adjust expected values to match the token
             # For audience, it might be a string or list in the token
