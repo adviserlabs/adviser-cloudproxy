@@ -4,7 +4,11 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
 from django.http import Http404
 from ..services import cluster_service
-from ..serializers import ClusterCreateSerializer
+from ..serializers import (
+    ClusterCreateRequestSerializer, ClusterCreateResponseSerializer,
+    ClusterStatusUpdateSerializer, ClusterStatusUpdateResponseSerializer,
+    ClusterSerializer
+)
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 
 class ClusterView(APIView):
@@ -16,29 +20,27 @@ class ClusterView(APIView):
     permission_classes = [IsAuthenticated]
     
     @extend_schema(
-        request=ClusterCreateSerializer,
-        responses={200: dict},
+        request=ClusterCreateRequestSerializer,
+        responses={200: ClusterCreateResponseSerializer},
         description="Create a new cluster with the specified configuration"
     )
     def post(self, request):
         user_id = request.auth.payload.get('sub')
         
         try:
-            # Get data from request body
-            cloud = request.data.get('cloud')
-            instance_type = request.data.get('instanceType')
-            region = request.data.get('region')
-            setup = request.data.get('setup')
-            work_dir = request.data.get('workDir')
-            status = request.data.get('status', 'PENDING')
-            instance_count = request.data.get('instanceCount', 1)
-            
-            # Validate required fields
-            if not all([cloud, instance_type, region, work_dir]):
-                return Response(
-                    {"error": "Missing required fields"}, 
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+            # Validate request data
+            serializer = ClusterCreateRequestSerializer(data=request.data)
+            if not serializer.is_valid():
+                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+                
+            # Get data from validated request    
+            cloud = serializer.validated_data.get('cloud')
+            instance_type = serializer.validated_data.get('instanceType')
+            region = serializer.validated_data.get('region')
+            setup = serializer.validated_data.get('setup')
+            work_dir = serializer.validated_data.get('workDir')
+            status_value = serializer.validated_data.get('status', 'PENDING')
+            instance_count = serializer.validated_data.get('instanceCount', 1)
             
             # Create cluster
             cluster = cluster_service.create_cluster(
@@ -48,11 +50,17 @@ class ClusterView(APIView):
                 region=region,
                 setup=setup,
                 work_dir=work_dir,
-                status=status,
+                status=status_value,
                 instance_count=instance_count
             )
             
-            return Response({"cluster": cluster})
+            # Serialize and return response
+            response_data = {
+                "cluster": cluster,
+                "message": "Cluster created"
+            }
+            response_serializer = ClusterCreateResponseSerializer(response_data)
+            return Response(response_serializer.data)
             
         except Exception as e:
             return Response(
@@ -69,31 +77,35 @@ class ClusterStatusView(APIView):
     permission_classes = [IsAuthenticated]
     
     @extend_schema(
-        request={"status": str},
-        responses={200: dict},
+        request=ClusterStatusUpdateSerializer,
+        responses={200: ClusterStatusUpdateResponseSerializer},
         parameters=[
             OpenApiParameter(
                 name="cluster_id",
                 description="The ID of the cluster to update",
                 required=True,
-                type=int
+                type=int,
+                location=OpenApiParameter.PATH
             )
         ],
         description="Update the status of a cluster"
     )
     def patch(self, request, cluster_id):
         try:
-            status_value = request.data.get('status')
-            if not status_value:
-                return Response(
-                    {"error": "Status is required"}, 
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+            # Validate request data
+            serializer = ClusterStatusUpdateSerializer(data=request.data)
+            if not serializer.is_valid():
+                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+                
+            status_value = serializer.validated_data.get('status')
             
             # Update cluster status
             cluster_service.update_cluster_status(cluster_id, status_value)
             
-            return Response({"message": "Cluster status updated"})
+            # Serialize and return response
+            response_data = {"message": "Cluster status updated"}
+            response_serializer = ClusterStatusUpdateResponseSerializer(response_data)
+            return Response(response_serializer.data)
             
         except Exception as e:
             return Response(
@@ -110,13 +122,14 @@ class UserClusterView(APIView):
     permission_classes = [IsAuthenticated]
     
     @extend_schema(
-        responses={200: dict},
+        responses={200: {"type": "object", "properties": {"cluster": {"$ref": "#/components/schemas/Cluster"}}}},
         parameters=[
             OpenApiParameter(
                 name="cluster_id",
                 description="The ID of the cluster to retrieve",
                 required=True,
-                type=int
+                type=int,
+                location=OpenApiParameter.PATH
             )
         ],
         description="Get information about a specific cluster"
@@ -128,7 +141,10 @@ class UserClusterView(APIView):
             # Get cluster by ID for this user
             cluster = cluster_service.get_cluster_by_id(cluster_id, user_id)
             
-            return Response({"cluster": cluster})
+            # Serialize the cluster
+            cluster_serializer = ClusterSerializer(cluster)
+            
+            return Response({"cluster": cluster_serializer.data})
             
         except Exception as e:
             return Response(

@@ -2,7 +2,9 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
+from drf_spectacular.utils import extend_schema
 from ..services import aws_service
+from ..serializers import AccessKeyResponseSerializer
 
 class AccessKeyView(APIView):
     """
@@ -12,11 +14,16 @@ class AccessKeyView(APIView):
     """
     permission_classes = [IsAuthenticated]
     
+    @extend_schema(
+        responses={200: AccessKeyResponseSerializer},
+        description="Get AWS credentials for the authenticated user"
+    )
     def get(self, request):
         user_id = request.auth.payload.get('sub')
         try:
             aws_credentials = aws_service.get_aws_credentials(user_id)
-            return Response(aws_credentials)
+            serializer = AccessKeyResponseSerializer(aws_credentials)
+            return Response(serializer.data)
         except Exception as e:
             return Response(
                 {"error": f"Failed to get AWS credentials: {str(e)}"}, 

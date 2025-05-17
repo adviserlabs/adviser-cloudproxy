@@ -60,6 +60,21 @@ SPECTACULAR_SETTINGS = {
     'DESCRIPTION': 'API for managing cloud resources and running adviser jobs',
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
+    'AUTHENTICATION_WHITELIST': [
+        'api.authentication.JWTAuthentication',
+    ],
+    'SCHEMA_PATH_PREFIX': '/api/v1',
+    'APPEND_COMPONENTS': {
+        'securitySchemes': {
+            'JWTAuth': {
+                'type': 'http',
+                'scheme': 'bearer',
+                'bearerFormat': 'JWT',
+                'description': 'Enter your JWT token in the format: Bearer <token>'
+            }
+        }
+    },
+    'SECURITY': [{'JWTAuth': []}],
 }
 
 MIDDLEWARE = [
