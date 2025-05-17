@@ -14,7 +14,6 @@ logger = LoggerSingleton.get_logger()
 
 class AuthCheckView(APIView):
     """Simple auth check endpoint that returns 200 OK if auth'd."""
-    authentication_classes = []
     permission_classes = [IsAuthenticated]
 
     @extend_schema(
@@ -52,7 +51,8 @@ class RevokeTokenResponseSerializer(serializers.Serializer):
 
 class LoginView(APIView):
     """Login endpoint to authenticate users and return tokens."""
-    permission_classes = [AllowAny]
+    authentication_classes = []  # Explicitly set empty authentication classes
+    permission_classes = [AllowAny]  # Allow any user, authenticated or not
     
     @extend_schema(
         description="Login a user by calling Auth0 API",
@@ -102,9 +102,26 @@ class LoginView(APIView):
                 return Response({"error": "User is not activated"}, status=status.HTTP_403_FORBIDDEN)
                 
             if response.status_code >= 400:
+                logger.error(f"Auth0 authentication failed: {response.status_code} - {response.text}")
+                
+                # Get detailed error info from Auth0 response
+                error_data = {}
+                try:
+                    error_data = response.json()
+                except:
+                    error_data = {"text": response.text}
+                
                 if response.status_code == 401:
-                    return Response({"error": "Unauthorized"}, status=status.HTTP_401_UNAUTHORIZED)
-                return Response({"error": "Bad Request"}, status=status.HTTP_400_BAD_REQUEST)
+                    return Response({
+                        "error": "Auth0 authentication failed", 
+                        "details": error_data
+                    }, status=status.HTTP_401_UNAUTHORIZED)
+                    
+                return Response({
+                    "error": "Auth0 request failed", 
+                    "status": response.status_code,
+                    "details": error_data
+                }, status=status.HTTP_400_BAD_REQUEST)
                 
             auth_data = response.json()
             
@@ -136,7 +153,8 @@ class LoginView(APIView):
 
 class RefreshTokenView(APIView):
     """Refresh token endpoint to get a new access token."""
-    permission_classes = [AllowAny]
+    authentication_classes = []  # Explicitly set empty authentication classes
+    permission_classes = [AllowAny]  # Allow any user, authenticated or not
     
     @extend_schema(
         description="Refresh the access token",
@@ -191,7 +209,8 @@ class RefreshTokenView(APIView):
 
 class RevokeRefreshTokenView(APIView):
     """Revoke refresh token endpoint."""
-    permission_classes = [AllowAny]
+    authentication_classes = []  # Explicitly set empty authentication classes
+    permission_classes = [AllowAny]  # Allow any user, authenticated or not
     
     @extend_schema(
         description="Revoke the refresh token",

@@ -52,6 +52,7 @@ REST_FRAMEWORK = {
         'rest_framework.permissions.IsAuthenticated',
     ],
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    'UNAUTHENTICATED_USER': None,  # Return None for unauthenticated requests instead of AnonymousUser
 }
 
 # DRF Spectacular settings

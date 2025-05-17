@@ -5,6 +5,8 @@ from django.conf import settings
 from rest_framework import authentication, exceptions
 from .utils.logger import LoggerSingleton
 
+logger = LoggerSingleton.get_logger()
+
 class JWTUser:
     def __init__(self, payload):
         self.payload = payload
@@ -16,7 +18,32 @@ class JWTUser:
         return self._is_authenticated
 
 class JWTAuthentication(authentication.BaseAuthentication):
+    # List of paths that don't require authentication
+    authentication_exempt_paths = [
+        '/api/v1/login/',
+        '/api/v1/refresh-token/',
+        '/api/v1/revoke-refresh-token/',
+        '/health/',
+    ]
+
     def authenticate(self, request):
+        # Skip authentication for exempt paths
+        logger.debug(f"Request path: {request.path}")
+        
+        # Comprehensive path checking for exempt paths
+        current_path = request.path
+        
+        # Check for login and token endpoints by path components
+        if '/login/' in current_path or '/refresh-token/' in current_path or '/revoke-refresh-token/' in current_path or current_path == '/health/':
+            logger.debug(f"Bypassing authentication for exempt path (component match): {current_path}")
+            return None
+            
+        # Additionally check with endswith for more flexibility
+        for exempt_path in self.authentication_exempt_paths:
+            if current_path.endswith(exempt_path) or current_path == exempt_path:
+                logger.debug(f"Bypassing authentication for exempt path: {current_path}")
+                return None
+
         auth = request.headers.get('Authorization', None)
         
         if not auth:
