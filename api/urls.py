@@ -9,6 +9,9 @@ from .views.health_view import HealthCheckView
 from .views.auth_view import (
     AuthCheckView, LoginView, RefreshTokenView, RevokeRefreshTokenView
 )
+from .views.user_profile_view import (
+    UserProfileView, UserProfileByIdView, GetUsersView
+)
 
 urlpatterns = [
     # Original endpoints
@@ -22,6 +25,11 @@ urlpatterns = [
     path('v1/login/', LoginView.as_view()),
     path('v1/refresh-token/', RefreshTokenView.as_view()),
     path('v1/revoke-refresh-token/', RevokeRefreshTokenView.as_view()),
+    
+    # User profile endpoints
+    path('v1/user/profile/', UserProfileView.as_view()),
+    path('v1/users/<str:user_id>/', UserProfileByIdView.as_view()),
+    path('v1/users/', GetUsersView.as_view()),
     
     # New endpoints to replace BACKEND_URL API calls
     path('v1/access-key/', AccessKeyView.as_view()),

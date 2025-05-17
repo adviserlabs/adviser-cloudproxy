@@ -115,6 +115,8 @@ ROOT_URLCONF = "adviser_cloud_proxy.urls"
 
 AUTH0_ISSUER = os.getenv("ISSUER_BASE_URL")
 AUTH0_AUDIENCE = os.getenv("AUDIENCE")
+AUTH0_CLIENT_ID = os.getenv("AUTH0_ADVISER_WEB_CLIENT_ID")
+AUTH0_CLIENT_SECRET = os.getenv("AUTH0_ADVISER_WEB_CLIENT_SECRET")
 
 TEMPLATES = [
     {
@@ -144,6 +146,9 @@ DATABASES = {
         "NAME": BASE_DIR / "db.sqlite3",
     }
 }
+
+# Database URL for external access (used in custom db_utils)
+DATABASE_URL = os.environ.get('DATABASE_URL', "mysql://admin:***REMOVED***@adviser-stage-backend-db.cnqc0gcu6ssu.us-west-2.rds.amazonaws.com:3306/adviser")
 
 
 # Password validation
