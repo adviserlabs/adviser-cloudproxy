@@ -10,6 +10,7 @@ import os
 import subprocess
 from threading import Thread
 import requests
+from ..services import aws_service, azure_service, cluster_service
 
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 from drf_spectacular.types import OpenApiTypes
@@ -38,25 +39,21 @@ class ClusterDeleteView(APIView):
         serializer = ClusterDeleteSerializer(data=request.data)
         if serializer.is_valid():
             logger = LoggerSingleton.get_logger()
-            # Get aws credentials from the backend
-            BACKEND_URL = os.environ.get("BACKEND_URL", "https://api.adviser.sh")
-            aws_credentials_url = f"{BACKEND_URL}/api/v1/access-key"
-            response = requests.get(aws_credentials_url, headers={"Authorization": f"Bearer {request.auth}"})
-            if response.status_code != 200:
-                logger.error(f"Failed to get aws credentials for {cluster_id}")
+            # Get AWS credentials from local service
+            try:
+                user_id = request.auth.payload.get('sub')
+                aws_credentials = aws_service.get_aws_credentials(user_id)
+                logger.info(f"AWS credentials: {aws_credentials}")
+            except Exception as e:
+                logger.error(f"Failed to get AWS credentials for {cluster_id}: {str(e)}")
                 return Response(status=status.HTTP_404_NOT_FOUND)
-            aws_credentials = response.json()
-            logger.info(f"AWS credentials: {aws_credentials}")
 
-            # Get azure credentials from backend
-            response = requests.get(f"{BACKEND_URL}/api/v1/get-azure-credential",
-                                headers={
-                                    "Authorization": f"Bearer {request.auth}"
-                                })
-            if (response.status_code != 200): 
-                logger.error(f"Failed to get Azure credentials: {response.status_code} {response.text}")
+            # Get Azure credentials from local service
+            try:
+                azure_credentials = azure_service.get_azure_credentials(user_id)
+            except Exception as e:
+                logger.error(f"Failed to get Azure credentials: {str(e)}")
                 return Response({"error": "Failed to get Azure credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-            azure_credentials = response.json()
 
             env_vars = {"AWS_ACCESS_KEY_ID": aws_credentials['accessKeyId'],
                         "AWS_SECRET_ACCESS_KEY": aws_credentials['secretAccessKey'],
@@ -67,33 +64,24 @@ class ClusterDeleteView(APIView):
                         "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
                         }
 
-            # Get cluster info from the backend
-            BACKEND_URL = os.environ.get("BACKEND_URL", "https://api.adviser.sh")
-            cluster_info_url = f"{BACKEND_URL}/api/v1/users/clusters/{cluster_id}"
-            response = requests.get(cluster_info_url, headers={"Authorization": f"Bearer {request.auth}"})
-            if response.status_code != 200:
-                logger.error(f"Failed to get cluster info for {cluster_id}")
+            # Get cluster info from local database
+            try:
+                cluster_info = cluster_service.get_cluster_by_id(cluster_id, user_id)
+                logger.info(f"Cluster info: {cluster_info}")
+            except Exception as e:
+                logger.error(f"Failed to get cluster info for {cluster_id}: {str(e)}")
                 return Response(status=status.HTTP_404_NOT_FOUND)
-
-            cluster_info = response.json()['cluster']
-            logger.info(f"Cluster info: {cluster_info}")
 
             def on_process_complete():
                 # This function will be called after the process completes
                 logger.info(f"Cluster deletion process completed for {cluster_info['name']}")
 
-                # Update the cluster status to 'DELETED' via PATCH request
-                cluster_status_url = f"{BACKEND_URL}/api/v1/clusters/{cluster_id}/status"
-                response = requests.patch(
-                    cluster_status_url,
-                    json={"status": "DELETED"},
-                    headers={
-                        "Authorization": f"Bearer {request.auth}"
-                    }
-                )
-                logger.info(f"Cluster status updated to DELETED for {cluster_id}")
-                if response.status_code != 200:
-                    logger.error(f"Failed to update cluster status to DELETED for {cluster_id}")
+                # Update the cluster status to 'DELETED' in local database
+                try:
+                    cluster_service.update_cluster_status(cluster_id, "DELETED")
+                    logger.info(f"Cluster status updated to DELETED for {cluster_id}")
+                except Exception as e:
+                    logger.error(f"Failed to update cluster status to DELETED for {cluster_id}: {str(e)}")
 
             def log_stream():
                 process = subprocess.Popen(

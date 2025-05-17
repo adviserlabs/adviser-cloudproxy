@@ -1,0 +1,169 @@
+import os
+from sqlalchemy.orm import Session
+from sqlalchemy import text
+from datetime import datetime
+from .database import get_db
+
+class ClusterService:
+    def __init__(self):
+        pass
+    
+    def create_cluster(self, user_id, cloud, instance_type, region, setup, work_dir, status="PENDING", instance_count=1):
+        """Create a new cluster in the database"""
+        db = next(get_db())
+        try:
+            # Get user org_id
+            user_query = text("SELECT org_id FROM user WHERE id = :user_id")
+            user_result = db.execute(user_query, {"user_id": user_id}).fetchone()
+            
+            if not user_result:
+                raise Exception("User not found")
+            
+            org_id = user_result[0]
+            
+            # Insert cluster record
+            insert_query = text("""
+                INSERT INTO cluster (
+                    name, cloud, org_id, status, work_dir, setup, user_id,
+                    instance_type, region, instance_count, created_at, deleted_at
+                ) VALUES (
+                    '', :cloud, :org_id, :status, :work_dir, :setup, :user_id,
+                    :instance_type, :region, :instance_count, NOW(), NULL
+                )
+            """)
+            result = db.execute(insert_query, {
+                "cloud": cloud,
+                "org_id": org_id,
+                "status": status,
+                "work_dir": work_dir,
+                "setup": setup,
+                "user_id": user_id,
+                "instance_type": instance_type,
+                "region": region,
+                "instance_count": instance_count
+            })
+            cluster_id = result.lastrowid
+            
+            # Update cluster name based on id
+            update_query = text("""
+                UPDATE cluster 
+                SET name = CONCAT('adviser-cluster-', :cluster_id) 
+                WHERE id = :cluster_id
+            """)
+            db.execute(update_query, {"cluster_id": cluster_id})
+            
+            # Fetch the created cluster
+            get_query = text("SELECT * FROM cluster WHERE id = :cluster_id")
+            cluster = db.execute(get_query, {"cluster_id": cluster_id}).fetchone()
+            
+            db.commit()
+            
+            # Convert to dict for easier serialization
+            cluster_dict = {
+                "id": cluster.id,
+                "name": cluster.name,
+                "cloud": cluster.cloud,
+                "org_id": cluster.org_id,
+                "status": cluster.status,
+                "work_dir": cluster.work_dir,
+                "setup": cluster.setup,
+                "user_id": cluster.user_id,
+                "instance_type": cluster.instance_type,
+                "region": cluster.region,
+                "instance_count": cluster.instance_count,
+                "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
+                "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
+            }
+            
+            return cluster_dict
+            
+        except Exception as e:
+            db.rollback()
+            raise Exception(f"Error creating cluster: {str(e)}")
+        finally:
+            db.close()
+    
+    def update_cluster_status(self, cluster_id, status):
+        """Update cluster status in the database"""
+        db = next(get_db())
+        try:
+            if status == "DELETED":
+                # Update with deleted_at timestamp
+                update_query = text("""
+                    UPDATE cluster 
+                    SET status = :status, deleted_at = NOW() 
+                    WHERE id = :cluster_id
+                """)
+            else:
+                # Regular status update
+                update_query = text("""
+                    UPDATE cluster 
+                    SET status = :status 
+                    WHERE id = :cluster_id
+                """)
+                
+            result = db.execute(update_query, {
+                "status": status,
+                "cluster_id": cluster_id
+            })
+            
+            # Check if the cluster exists
+            if result.rowcount == 0:
+                raise Exception(f"Cluster not found with ID: {cluster_id}")
+            
+            db.commit()
+            return True
+            
+        except Exception as e:
+            db.rollback()
+            raise Exception(f"Error updating cluster status: {str(e)}")
+        finally:
+            db.close()
+    
+    def get_cluster_by_id(self, cluster_id, user_id=None):
+        """Get cluster by ID, optionally filtering by user_id"""
+        db = next(get_db())
+        try:
+            if user_id:
+                # Get cluster by ID for a specific user
+                query = text("""
+                    SELECT * FROM cluster 
+                    WHERE id = :cluster_id AND user_id = :user_id
+                """)
+                cluster = db.execute(query, {
+                    "cluster_id": cluster_id,
+                    "user_id": user_id
+                }).fetchone()
+            else:
+                # Get cluster by ID without user filtering
+                query = text("SELECT * FROM cluster WHERE id = :cluster_id")
+                cluster = db.execute(query, {"cluster_id": cluster_id}).fetchone()
+            
+            if not cluster:
+                raise Exception(f"Cluster not found with ID: {cluster_id}")
+            
+            # Convert to dict for easier serialization
+            cluster_dict = {
+                "id": cluster.id,
+                "name": cluster.name,
+                "cloud": cluster.cloud,
+                "org_id": cluster.org_id,
+                "status": cluster.status,
+                "work_dir": cluster.work_dir,
+                "setup": cluster.setup,
+                "user_id": cluster.user_id,
+                "instance_type": cluster.instance_type,
+                "region": cluster.region,
+                "instance_count": cluster.instance_count,
+                "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
+                "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
+            }
+            
+            return cluster_dict
+            
+        except Exception as e:
+            raise Exception(f"Error getting cluster: {str(e)}")
+        finally:
+            db.close()
+
+cluster_service = ClusterService()

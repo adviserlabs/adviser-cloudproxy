@@ -16,6 +16,7 @@ from ..utils.constants import WORK_DIR_UPLOADS_DIR
 import subprocess
 from threading import Thread
 import requests
+from ..services import aws_service, azure_service, cluster_service
 
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiExample
 from drf_spectacular.types import OpenApiTypes
@@ -54,26 +55,21 @@ class ClusterCreateView(APIView):
             logger = LoggerSingleton.get_logger()
             logger.info(f"Cluster info: {cluster_info}")
 
-            BACKEND_URL = os.environ.get("BACKEND_URL", "https://api.adviser.sh")
-
-            # Get aws credentials from the backend
-            aws_credentials_url = f"{BACKEND_URL}/api/v1/access-key"
-            response = requests.get(aws_credentials_url, headers={"Authorization": f"Bearer {request.auth}"})
-            if (response.status_code != 200):
-                logger.error(f"Failed to get AWS credentials: {response.status_code} {response.text}")
+            # Get AWS credentials from local service
+            try:
+                user_id = request.auth.payload.get('sub')
+                aws_credentials = aws_service.get_aws_credentials(user_id)
+                logger.info(f"AWS credentials: {aws_credentials}")
+            except Exception as e:
+                logger.error(f"Failed to get AWS credentials: {str(e)}")
                 return Response({"error": "Failed to get AWS credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-            aws_credentials = response.json()
-            logger.info(f"AWS credentials: {aws_credentials}")
 
-            # Get azure credentials from backend
-            response = requests.get(f"{BACKEND_URL}/api/v1/get-azure-credential",
-                                headers={
-                                    "Authorization": f"Bearer {request.auth}"
-                                })
-            if (response.status_code != 200):
-                logger.error(f"Failed to get Azure credentials: {response.status_code} {response.text}")
+            # Get Azure credentials from local service
+            try:
+                azure_credentials = azure_service.get_azure_credentials(user_id)
+            except Exception as e:
+                logger.error(f"Failed to get Azure credentials: {str(e)}")
                 return Response({"error": "Failed to get Azure credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-            azure_credentials = response.json()
 
             env_vars = {"AWS_ACCESS_KEY_ID": aws_credentials['accessKeyId'],
                         "AWS_SECRET_ACCESS_KEY": aws_credentials['secretAccessKey'],
@@ -84,23 +80,26 @@ class ClusterCreateView(APIView):
                         "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
                         }
 
-            # Create cluster record in the backend
-            cluster_id_url = f"{BACKEND_URL}/api/v1/clusters"
+            # Create cluster record in the local database
             # Get instance_count or use default value of 1
             instance_count = cluster_info.get('instance_count', 1)
-
-            response = requests.post(cluster_id_url, headers={"Authorization": f"Bearer {request.auth}"}, json={
-              "cloud": cluster_info['cloud'],
-              "instanceType": cluster_info['instance_type'],
-              "region": cluster_info['region'],
-              "setup": cluster_info['setup'],
-              "workDir": cluster_info['work_dir'],
-              "instanceCount": instance_count
-            })
-            cluster = response.json()['cluster']
-            logger.info(f"Cluster to be created: {cluster}")
-            cluster_id = cluster['id']
-            cluster_name = cluster['name']
+            
+            try:
+                cluster = cluster_service.create_cluster(
+                    user_id=user_id,
+                    cloud=cluster_info['cloud'],
+                    instance_type=cluster_info['instance_type'],
+                    region=cluster_info['region'],
+                    setup=cluster_info['setup'],
+                    work_dir=cluster_info['work_dir'],
+                    instance_count=instance_count
+                )
+                logger.info(f"Cluster to be created: {cluster}")
+                cluster_id = cluster['id']
+                cluster_name = cluster['name']
+            except Exception as e:
+                logger.error(f"Failed to create cluster: {str(e)}")
+                return Response({"error": "Failed to create cluster"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
             # Save the uploaded zip file
             zip_file = request.FILES['zip_file']
@@ -123,18 +122,12 @@ class ClusterCreateView(APIView):
                 else:
                     new_status = "READY"
 
-                # Update the cluster status via PATCH request
-                cluster_status_url = f"{BACKEND_URL}/api/v1/clusters/{cluster_id}/status"
-                response = requests.patch(
-                    cluster_status_url,
-                    json={"status": new_status},
-                    headers={
-                        "Authorization": f"Bearer {request.auth}"
-                    }
-                )
-                logger.info(f"Cluster status updated to READY for {cluster_id}")
-                if response.status_code != 200:
-                    logger.error(f"Failed to update cluster status to READY for {cluster_id}")
+                # Update the cluster status in the local database
+                try:
+                    cluster_service.update_cluster_status(cluster_id, new_status)
+                    logger.info(f"Cluster status updated to {new_status} for {cluster_id}")
+                except Exception as e:
+                    logger.error(f"Failed to update cluster status to {new_status} for {cluster_id}: {str(e)}")
             def log_stream():
                 # Get instance_count or use default value of 1
                 instance_count = cluster_info.get('instance_count', 1)
