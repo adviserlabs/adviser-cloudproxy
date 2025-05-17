@@ -124,22 +124,21 @@ class JWTAuthentication(authentication.BaseAuthentication):
                 logger.error(f"No matching key found for kid: {header.get('kid')}")
                 raise exceptions.AuthenticationFailed('Unable to find appropriate key')
 
-            # Strip any trailing slash from ISSUER_BASE_URL to match token's "iss"
-            issuer = settings.AUTH0_ISSUER
-            
             # Get unverified payload to check what claims are in the token
             try:
                 unverified_payload = jwt.get_unverified_claims(token)
-                logger.debug(f"Unverified token claims: {unverified_payload}")
-                logger.debug(f"Token 'aud' claim: {unverified_payload.get('aud')}")
-                logger.debug(f"Expected audience: {settings.AUTH0_AUDIENCE}")
-                logger.debug(f"Token 'iss' claim: {unverified_payload.get('iss')}")
-                logger.debug(f"Expected issuer: {issuer}")
+                #logger.debug(f"Unverified token claims: {unverified_payload}")
+                #logger.debug(f"Token 'aud' claim: {unverified_payload.get('aud')}")
+                #logger.debug(f"Expected audience: {settings.AUTH0_AUDIENCE}")
+                #logger.debug(f"Token 'iss' claim: {unverified_payload.get('iss')}")
             except Exception as e:
                 logger.error(f"Failed to decode unverified claims: {str(e)}")
 
             # Get expected audience and issuer from settings
             expected_audience = settings.AUTH0_AUDIENCE
+
+            # Strip any trailing slash from ISSUER_BASE_URL to match token's "iss"
+            issuer = settings.AUTH0_ISSUER
             expected_issuer = issuer
             
             # Get the unverified claims to check audience and issuer
@@ -147,8 +146,8 @@ class JWTAuthentication(authentication.BaseAuthentication):
                 unverified_payload = jwt.get_unverified_claims(token)
                 token_audience = unverified_payload.get('aud')
                 token_issuer = unverified_payload.get('iss')
-                logger.debug(f"Token audience: {token_audience}")
-                logger.debug(f"Token issuer: {token_issuer}")
+                #logger.debug(f"Token audience: {token_audience}")
+                #logger.debug(f"Token issuer: {token_issuer}")
             except Exception as e:
                 logger.error(f"Failed to get unverified claims: {str(e)}")
                 raise exceptions.AuthenticationFailed(f'Failed to parse token claims: {str(e)}')
@@ -179,7 +178,7 @@ class JWTAuthentication(authentication.BaseAuthentication):
                     expected_issuer = token_issuer
             
             # Validate the JWT token using Auth0's public key with possibly adjusted values
-            logger.debug(f"Decoding token with audience={expected_audience}, issuer={expected_issuer}")
+            logger.debug(f"Decoding token audience={expected_audience}, issuer={expected_issuer}")
             payload = jwt.decode(
                 token,
                 rsa_key,
