@@ -38,6 +38,12 @@ class ClusterCreateSerializer(serializers.Serializer):
         help_text="ZIP file containing the necessary files for the cluster"
     )
 
+    instance_count = serializers.IntegerField(
+        required=False,
+        default=1,
+        help_text="Number of instances to launch in the cluster (default: 1)"
+    )
+
     def validate_cloud(self, value):
         """Validate the cloud provider."""
         if value.lower() not in ["aws", "azure"]:
@@ -49,6 +55,13 @@ class ClusterCreateSerializer(serializers.Serializer):
         if not value.name.endswith('.zip'):
             raise serializers.ValidationError("Only .zip files are allowed.")
         return value
+
+    def validate_instance_count(self, value):
+        """Validate that the instance count is a positive integer."""
+        if value <= 0:
+            raise serializers.ValidationError("Instance count must be a positive integer.")
+        return value
+
     def validate(self, attrs):
         if (attrs["cloud"] == "aws"):
             if (attrs["region"] not in AWS_REGIONS):

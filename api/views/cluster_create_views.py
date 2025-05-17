@@ -41,7 +41,8 @@ class ClusterCreateView(APIView):
                     "instance_type": "p3.2xlarge",
                     "work_dir": "/workdir",
                     "setup": "pip install -r requirements.txt",
-                    "zip_file": "binary file content"
+                    "zip_file": "binary file content",
+                    "instance_count": 2
                 }
             )
         ]
@@ -69,7 +70,7 @@ class ClusterCreateView(APIView):
                                 headers={
                                     "Authorization": f"Bearer {request.auth}"
                                 })
-            if (response.status_code != 200): 
+            if (response.status_code != 200):
                 logger.error(f"Failed to get Azure credentials: {response.status_code} {response.text}")
                 return Response({"error": "Failed to get Azure credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
             azure_credentials = response.json()
@@ -85,12 +86,16 @@ class ClusterCreateView(APIView):
 
             # Create cluster record in the backend
             cluster_id_url = f"{BACKEND_URL}/api/v1/clusters"
+            # Get instance_count or use default value of 1
+            instance_count = cluster_info.get('instance_count', 1)
+
             response = requests.post(cluster_id_url, headers={"Authorization": f"Bearer {request.auth}"}, json={
               "cloud": cluster_info['cloud'],
               "instanceType": cluster_info['instance_type'],
               "region": cluster_info['region'],
               "setup": cluster_info['setup'],
-              "workDir": cluster_info['work_dir']
+              "workDir": cluster_info['work_dir'],
+              "instanceCount": instance_count
             })
             cluster = response.json()['cluster']
             logger.info(f"Cluster to be created: {cluster}")
@@ -131,11 +136,17 @@ class ClusterCreateView(APIView):
                 if response.status_code != 200:
                     logger.error(f"Failed to update cluster status to READY for {cluster_id}")
             def log_stream():
+                # Get instance_count or use default value of 1
+                instance_count = cluster_info.get('instance_count', 1)
+
+                # Always include instance_count parameter
+                cmd = ["python3", "-u", "api/utils/cluster_create_worker.py",
+                      cluster_info["setup"], cluster_info["work_dir"],
+                      cluster_info["cloud"], cluster_info["instance_type"],
+                      cluster_info["region"], cluster_name, str(instance_count)]
+
                 process = subprocess.Popen(
-                    ["python3", "-u", "api/utils/cluster_create_worker.py",
-                    cluster_info["setup"], cluster_info["work_dir"],
-                    cluster_info["cloud"], cluster_info["instance_type"],
-                    cluster_info["region"], cluster_name],
+                    cmd,
                     env={**os.environ, **env_vars},
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
