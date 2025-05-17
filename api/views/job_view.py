@@ -204,3 +204,77 @@ class JobAzureStorageView(APIView):
                 {"error": f"Failed to update job Azure storage: {str(e)}"}, 
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+            
+class UserJobsView(APIView):
+    """
+    Get all jobs for the authenticated user.
+    
+    This endpoint returns a list of all jobs created by the authenticated user.
+    """
+    permission_classes = [IsAuthenticated]
+    
+    @extend_schema(
+        responses={200: JobSerializer(many=True)},
+        description="Get all jobs for the authenticated user"
+    )
+    def get(self, request):
+        try:
+            # Get user ID from request
+            user_id = get_user_id_from_request(request)
+            
+            # Get all jobs for user
+            jobs = job_service.get_jobs_by_user(user_id)
+            
+            # Serialize and return response
+            serializer = JobSerializer(jobs, many=True)
+            return Response(serializer.data)
+            
+        except Exception as e:
+            return Response(
+                {"error": f"Failed to retrieve jobs: {str(e)}"}, 
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+            
+class UserJobDetailView(APIView):
+    """
+    Get a specific job for the authenticated user.
+    
+    This endpoint returns details of a specific job created by the authenticated user.
+    """
+    permission_classes = [IsAuthenticated]
+    
+    @extend_schema(
+        responses={200: JobSerializer()},
+        parameters=[
+            OpenApiParameter(
+                name="job_id",
+                description="The ID of the job to retrieve",
+                required=True,
+                type=int,
+                location=OpenApiParameter.PATH
+            )
+        ],
+        description="Get a specific job for the authenticated user"
+    )
+    def get(self, request, job_id):
+        try:
+            # Get user ID from request
+            user_id = get_user_id_from_request(request)
+            
+            # Get job by ID for user
+            job = job_service.get_job_by_id(job_id, user_id)
+            
+            # Serialize and return response
+            serializer = JobSerializer(job)
+            return Response(serializer.data)
+            
+        except Exception as e:
+            if "Job not found" in str(e):
+                return Response(
+                    {"error": str(e)}, 
+                    status=status.HTTP_404_NOT_FOUND
+                )
+            return Response(
+                {"error": f"Failed to retrieve job: {str(e)}"}, 
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )

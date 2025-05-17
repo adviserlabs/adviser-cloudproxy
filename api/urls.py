@@ -15,6 +15,7 @@ from .views.user_profile_view import (
 )
 from .views.invite_view import InviteView
 from .views.payment_view import OrganizationPaymentMethodView
+from .views.job_view import UserJobsView, UserJobDetailView
 
 urlpatterns = [
     # Original endpoints
@@ -34,6 +35,10 @@ urlpatterns = [
     path('v1/users/clusters/', UserClustersListView.as_view()),
     path('v1/users/clusters/<int:cluster_id>/', UserClusterView.as_view()),
     path('v1/users/cluster/allocate/', ClusterAllocateView.as_view()),
+    
+    # Job endpoints
+    path('v1/users/jobs/', UserJobsView.as_view()),
+    path('v1/users/jobs/<int:job_id>/', UserJobDetailView.as_view()),
     
     # User profile endpoints
     path('v1/user/profile/', UserProfileView.as_view()),

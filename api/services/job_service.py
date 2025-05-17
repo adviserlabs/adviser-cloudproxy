@@ -161,5 +161,84 @@ class JobService:
             raise Exception(f"Error updating job Azure storage: {str(e)}")
         finally:
             db.close()
+            
+    def get_jobs_by_user(self, user_id):
+        """Get all jobs for a specific user"""
+        db = next(get_db())
+        try:
+            query = text("""
+                SELECT * FROM job 
+                WHERE user_id = :user_id
+                ORDER BY created_at DESC
+            """)
+                
+            result = db.execute(query, {"user_id": user_id})
+            jobs = result.fetchall()
+            
+            # Convert to list of dicts for easier serialization
+            jobs_list = []
+            for job in jobs:
+                job_dict = {
+                    "id": job.id,
+                    "user_id": job.user_id,
+                    "status": job.status,
+                    "work_dir": job.work_dir,
+                    "run": job.run,
+                    "setup": job.setup,
+                    "mount": job.mount,
+                    "cloud": job.cloud,
+                    "created_at": job.created_at.isoformat() if job.created_at else None,
+                    "azure_storage_account": job.azure_storage_account,
+                    "azure_storage_resource_group": job.azure_storage_resource_group,
+                    "cluster_id": job.cluster_id,
+                    "bucket_name": job.bucket_name
+                }
+                jobs_list.append(job_dict)
+            
+            return jobs_list
+            
+        except Exception as e:
+            raise Exception(f"Error retrieving jobs for user: {str(e)}")
+        finally:
+            db.close()
+            
+    def get_job_by_id(self, job_id, user_id):
+        """Get a specific job by ID for a user"""
+        db = next(get_db())
+        try:
+            query = text("""
+                SELECT * FROM job 
+                WHERE id = :job_id AND user_id = :user_id
+            """)
+                
+            result = db.execute(query, {"job_id": job_id, "user_id": user_id})
+            job = result.fetchone()
+            
+            if not job:
+                raise Exception(f"Job not found with ID: {job_id}")
+            
+            # Convert to dict for easier serialization
+            job_dict = {
+                "id": job.id,
+                "user_id": job.user_id,
+                "status": job.status,
+                "work_dir": job.work_dir,
+                "run": job.run,
+                "setup": job.setup,
+                "mount": job.mount,
+                "cloud": job.cloud,
+                "created_at": job.created_at.isoformat() if job.created_at else None,
+                "azure_storage_account": job.azure_storage_account,
+                "azure_storage_resource_group": job.azure_storage_resource_group,
+                "cluster_id": job.cluster_id,
+                "bucket_name": job.bucket_name
+            }
+            
+            return job_dict
+            
+        except Exception as e:
+            raise Exception(f"Error retrieving job: {str(e)}")
+        finally:
+            db.close()
 
 job_service = JobService()
