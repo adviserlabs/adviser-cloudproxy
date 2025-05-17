@@ -2,6 +2,9 @@ import os
 from sqlalchemy import create_engine, text
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
+from ..utils.logger import LoggerSingleton
+
+logger = LoggerSingleton.get_logger()
 
 # Get the database URL from environment variables
 DATABASE_URL = os.environ.get("DATABASE_URL", None)
@@ -9,10 +12,27 @@ DATABASE_URL = os.environ.get("DATABASE_URL", None)
 if not DATABASE_URL:
     raise ValueError("DATABASE_URL environment variable not set")
 
+# Log the original database URL (with password masked)
+masked_url = DATABASE_URL
+if ":" in masked_url and "@" in masked_url:
+    # Mask password in URL for logging
+    parts = masked_url.split("@")
+    credentials = parts[0].split(":")
+    if len(credentials) > 2:
+        # Format is protocol://username:password@host
+        masked_url = f"{credentials[0]}:{credentials[1]}:****@{parts[1]}"
+    else:
+        # Format is username:password@host
+        masked_url = f"{credentials[0]}:****@{parts[1]}"
+
+logger.debug(f"Original DATABASE_URL: {masked_url}")
+
 # Convert MySQL URL to SQLAlchemy format if needed
 if DATABASE_URL.startswith("mysql://"):
     # Replace mysql:// with mysql+pymysql:// for SQLAlchemy
+    original_url = DATABASE_URL
     DATABASE_URL = DATABASE_URL.replace("mysql://", "mysql+pymysql://", 1)
+    logger.warning(f"Rewriting DATABASE_URL from {original_url} to {DATABASE_URL} format")
 
 engine = create_engine(DATABASE_URL)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -25,6 +45,12 @@ def get_db():
     """
     db = SessionLocal()
     try:
+        # Log that we're creating a new database session
+        logger.debug("Creating new database session")
         yield db
+    except Exception as e:
+        logger.error(f"Error with database session: {str(e)}")
+        raise
     finally:
+        logger.debug("Closing database session")
         db.close()
