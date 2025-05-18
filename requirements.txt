@@ -16,3 +16,5 @@ pymysql>=1.0.0
 python-dotenv>=1.0.1
 python-jose>=3.3.0
 stripe>=12.1.0
+requests>=2.28.0
+uuid>=1.30.0
