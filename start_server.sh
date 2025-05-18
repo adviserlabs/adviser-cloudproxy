@@ -31,7 +31,7 @@ else
 	source .env && export $(grep '^[^#=]\+=' .env | grep -o '^[^=]\+')
 
 	# Start Gunicorn with our configuration
-	exec gunicorn -c gunicorn_config.py "adviser_cloud_proxy.wsgi:application" &
+	exec gunicorn -c gunicorn_config.py "adviser_cloud_proxy.wsgi:application" >> ../acp.log 2>&1 &
 	disown %1
 
 	sleep 1
