@@ -1,0 +1,359 @@
+import json
+import os
+import re
+import stripe
+import requests
+import secrets
+import string
+from django.conf import settings
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from rest_framework.permissions import AllowAny
+from rest_framework import status, serializers
+from rest_framework.exceptions import ValidationError
+from drf_spectacular.utils import extend_schema, OpenApiResponse
+from ..utils.logger import LoggerSingleton
+from ..utils.db_utils import DatabaseConnection
+from ..utils.aws_utils import aws_account_manager
+from ..utils.azure_utils import azure_subscription_manager
+from ..serializers.signup_serializer import (
+    SignupRequestSerializer, 
+    SignupResponseSerializer
+)
+
+logger = LoggerSingleton.get_logger()
+
+class SignupView(APIView):
+    """Endpoint to handle user signup."""
+    permission_classes = [AllowAny]
+    
+    @extend_schema(
+        description="Sign up a new user with organization",
+        request=SignupRequestSerializer,
+        responses={
+            200: SignupResponseSerializer,
+            400: OpenApiResponse(description="Bad request"),
+            409: OpenApiResponse(description="User or organization already exists"),
+            500: OpenApiResponse(description="Internal server error"),
+        }
+    )
+    def post(self, request):
+        """Handle the user signup request."""
+        serializer = SignupRequestSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response({"error": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
+            
+        name = serializer.validated_data.get('name')
+        email = serializer.validated_data.get('email')
+        password = serializer.validated_data.get('password')
+        organization_name = serializer.validated_data.get('organization')
+        org_prefix = "cust-"
+        
+        # Create org_name with prefix if not already there
+        if not organization_name.startswith(org_prefix):
+            org_name = f"{org_prefix}{organization_name}"
+        else:
+            org_name = organization_name
+            
+        try:
+            # 1. Check if user already exists in Stripe
+            try:
+                stripe.api_key = settings.STRIPE_SECRET_KEY
+                stripe_customers = stripe.Customer.list(email=email)
+                if stripe_customers.data:
+                    return Response(
+                        {"error": "User with this email already exists in payment system"}, 
+                        status=status.HTTP_409_CONFLICT
+                    )
+            except stripe.error.StripeError as e:
+                logger.error(f"Stripe error checking existing customer: {str(e)}")
+                # Continue anyway, we'll handle Stripe creation later
+            
+            # 2. Check if user exists in database
+            check_user_query = """
+            SELECT id FROM user WHERE email = %s
+            """
+            existing_user = DatabaseConnection.execute_query(check_user_query, (email,), fetch_one=True)
+            
+            if existing_user:
+                return Response(
+                    {"error": "User with this email already exists"}, 
+                    status=status.HTTP_409_CONFLICT
+                )
+            
+            # 3. Check if organization exists
+            check_org_query = """
+            SELECT id FROM organization WHERE name = %s
+            """
+            existing_org = DatabaseConnection.execute_query(check_org_query, (org_name,), fetch_one=True)
+            
+            if existing_org:
+                return Response(
+                    {"error": "Organization with this name already exists"}, 
+                    status=status.HTTP_409_CONFLICT
+                )
+            
+            # 4. Create user in Auth0
+            auth0_user_id = self._create_auth0_user(name, email, password)
+            
+            # 5. Create customer in Stripe
+            stripe_customer = self._create_stripe_customer(name, email, auth0_user_id)
+            
+            # 6. Update Auth0 user with Stripe customer ID
+            self._update_auth0_user_metadata(auth0_user_id, stripe_customer.id)
+            
+            # 7. Create organization in database
+            insert_org_query = """
+            INSERT INTO organization (
+                name, admin_email, stripe_customer_id, 
+                aws_account_id, aws_account_email, aws_role_name,
+                azure_subscription_id, azure_resource_group
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            """
+            
+            # Create AWS account
+            aws_account_email = f"customer+{org_name}@adviser.sh"
+            aws_role_name = "OrganizationAccountAccessRole"
+            try:
+                aws_result = aws_account_manager.create_account(
+                    email=aws_account_email,
+                    account_name=org_name,
+                    role_name=aws_role_name
+                )
+                aws_account_id = aws_result["account_id"]
+                logger.info(f"Created AWS account: {aws_account_id}")
+            except Exception as e:
+                logger.error(f"Error creating AWS account: {str(e)}")
+                # In development, use dummy values if AWS creation fails
+                if settings.DEBUG:
+                    aws_account_id = "123456789012"  # Example AWS numeric account ID
+                    logger.warning("DEBUG mode: Using dummy AWS account ID")
+                else:
+                    raise
+            
+            # Create Azure subscription and resource group
+            try:
+                azure_result = azure_subscription_manager.create_subscription(
+                    organization_name=org_name,
+                    email=email
+                )
+                azure_subscription_id = azure_result["subscription_id"]
+                azure_resource_group = azure_result["resource_group"]
+                logger.info(f"Created Azure subscription: {azure_subscription_id}")
+            except Exception as e:
+                logger.error(f"Error creating Azure subscription: {str(e)}")
+                # In development, use dummy values if Azure creation fails
+                if settings.DEBUG:
+                    azure_subscription_id = f"dummy-azure-sub-{secrets.token_hex(6)}"
+                    azure_resource_group = f"dummy-azure-rg-{secrets.token_hex(6)}"
+                    logger.warning("DEBUG mode: Using dummy Azure subscription values")
+                else:
+                    raise
+            
+            # Insert organization
+            org_result = DatabaseConnection.execute_query(
+                insert_org_query, 
+                (
+                    org_name, email, stripe_customer.id, 
+                    aws_account_id, aws_account_email, aws_role_name,
+                    azure_subscription_id, azure_resource_group
+                )
+            )
+            
+            org_id = org_result["affected_rows"]
+            
+            # Get the created organization ID
+            get_org_query = """
+            SELECT id FROM organization WHERE name = %s
+            """
+            org = DatabaseConnection.execute_query(get_org_query, (org_name,), fetch_one=True)
+            
+            # 8. Create user in database
+            insert_user_query = """
+            INSERT INTO user (
+                id, email, name, org_id, status, roles
+            ) VALUES (%s, %s, %s, %s, %s, %s)
+            """
+            
+            # Insert user
+            DatabaseConnection.execute_query(
+                insert_user_query, 
+                (
+                    auth0_user_id, email, name, org["id"], "ACTIVE", json.dumps({})
+                )
+            )
+            
+            # 9. Assign beta-user role if in beta
+            is_beta = os.environ.get("BETA", "false").lower() == "true"
+            if is_beta:
+                self._assign_auth0_role(auth0_user_id, "Beta-User")
+            
+            # 10. Return the created user
+            user_data = {
+                "id": auth0_user_id,
+                "email": email,
+                "name": name,
+                "status": "ACTIVE",
+                "organization": {
+                    "name": org_name,
+                    "stripe_customer_id": stripe_customer.id,
+                    "admin_email": email
+                }
+            }
+            
+            return Response({
+                "message": "User created successfully",
+                "user": user_data
+            }, status=status.HTTP_200_OK)
+            
+        except Exception as e:
+            logger.error(f"Error creating user: {str(e)}")
+            return Response({"error": f"Internal Server Error: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+    def _get_auth0_management_token(self):
+        """Get Auth0 Management API token."""
+        try:
+            response = requests.post(
+                f"{settings.AUTH0_ISSUER}/oauth/token",
+                json={
+                    "client_id": settings.AUTH0_MANAGEMENT_CLIENT_ID,
+                    "client_secret": settings.AUTH0_MANAGEMENT_CLIENT_SECRET,
+                    "audience": f"{settings.AUTH0_ISSUER}/api/v2/",
+                    "grant_type": "client_credentials"
+                }
+            )
+            
+            if response.status_code >= 400:
+                logger.error(f"Auth0 management token request failed: {response.status_code} - {response.text}")
+                raise Exception("Failed to get Auth0 management token")
+                
+            return response.json()["access_token"]
+        except Exception as e:
+            logger.error(f"Error getting Auth0 management token: {str(e)}")
+            raise
+            
+    def _create_auth0_user(self, name, email, password):
+        """Create user in Auth0."""
+        try:
+            token = self._get_auth0_management_token()
+            
+            response = requests.post(
+                f"{settings.AUTH0_ISSUER}/api/v2/users",
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {token}"
+                },
+                json={
+                    "email": email,
+                    "name": name,
+                    "password": password,
+                    "connection": "Username-Password-Authentication",
+                    "email_verified": False
+                }
+            )
+            
+            if response.status_code >= 400:
+                logger.error(f"Auth0 user creation failed: {response.status_code} - {response.text}")
+                raise Exception(f"Failed to create user in Auth0: {response.text}")
+                
+            return response.json()["user_id"]
+            
+        except Exception as e:
+            logger.error(f"Error creating Auth0 user: {str(e)}")
+            raise
+            
+    def _create_stripe_customer(self, name, email, auth0_user_id):
+        """Create customer in Stripe."""
+        try:
+            stripe.api_key = settings.STRIPE_SECRET_KEY
+            
+            customer = stripe.Customer.create(
+                email=email,
+                name=name,
+                metadata={
+                    "auth0_user_id": auth0_user_id
+                }
+            )
+            
+            return customer
+            
+        except stripe.error.StripeError as e:
+            logger.error(f"Stripe customer creation failed: {str(e)}")
+            raise
+            
+    def _update_auth0_user_metadata(self, user_id, stripe_customer_id):
+        """Update Auth0 user metadata with Stripe customer ID."""
+        try:
+            token = self._get_auth0_management_token()
+            
+            response = requests.patch(
+                f"{settings.AUTH0_ISSUER}/api/v2/users/{user_id}",
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {token}"
+                },
+                json={
+                    "user_metadata": {
+                        "stripe_customer_id": stripe_customer_id
+                    }
+                }
+            )
+            
+            if response.status_code >= 400:
+                logger.error(f"Auth0 user metadata update failed: {response.status_code} - {response.text}")
+                raise Exception(f"Failed to update Auth0 user metadata: {response.text}")
+                
+            return True
+            
+        except Exception as e:
+            logger.error(f"Error updating Auth0 user metadata: {str(e)}")
+            raise
+            
+    def _assign_auth0_role(self, user_id, role_name):
+        """Assign role to Auth0 user."""
+        try:
+            token = self._get_auth0_management_token()
+            
+            # First, get the role ID
+            response = requests.get(
+                f"{settings.AUTH0_ISSUER}/api/v2/roles",
+                headers={
+                    "Authorization": f"Bearer {token}"
+                },
+                params={
+                    "name_filter": role_name
+                }
+            )
+            
+            if response.status_code >= 400:
+                logger.error(f"Auth0 role lookup failed: {response.status_code} - {response.text}")
+                raise Exception(f"Failed to find Auth0 role: {response.text}")
+                
+            roles = response.json()
+            if not roles:
+                logger.error(f"Auth0 role not found: {role_name}")
+                raise Exception(f"Role {role_name} not found in Auth0")
+                
+            role_id = roles[0]["id"]
+            
+            # Assign the role to the user
+            response = requests.post(
+                f"{settings.AUTH0_ISSUER}/api/v2/users/{user_id}/roles",
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {token}"
+                },
+                json={
+                    "roles": [role_id]
+                }
+            )
+            
+            if response.status_code >= 400:
+                logger.error(f"Auth0 role assignment failed: {response.status_code} - {response.text}")
+                raise Exception(f"Failed to assign role to Auth0 user: {response.text}")
+                
+            return True
+            
+        except Exception as e:
+            logger.error(f"Error assigning Auth0 role: {str(e)}")
+            raise

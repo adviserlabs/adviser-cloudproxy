@@ -16,6 +16,7 @@ from .views.user_profile_view import (
 from .views.invite_view import InviteView
 from .views.payment_view import OrganizationPaymentMethodView
 from .views.job_view import UserJobsView, UserJobDetailView
+from .views.signup_view import SignupView
 
 urlpatterns = [
     # Original endpoints
@@ -62,4 +63,7 @@ urlpatterns = [
     
     # Payment endpoints
     path('v1/payment/org/', OrganizationPaymentMethodView.as_view()),
+    
+    # Signup endpoint
+    path('v1/signup/', SignupView.as_view()),
 ]
