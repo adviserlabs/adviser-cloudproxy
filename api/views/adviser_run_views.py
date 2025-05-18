@@ -19,6 +19,8 @@ from private_skypilot.sky import Storage, StoreType, StorageMode
 from ..utils.store_utils import add_store_with_retries
 import hashlib
 import base64
+from ..services import aws_service, azure_service, cluster_service, job_service
+from ..utils import get_user_id_from_request
 
 
 class AdviserRunView(APIView):
@@ -59,23 +61,21 @@ class AdviserRunView(APIView):
             logger = LoggerSingleton.get_logger()
             job_run_info = serializer.validated_data
             logger.info(f"Job run info: {job_run_info}")
-            BACKEND_URL = os.environ.get("BACKEND_URL", "https://api.adviser.sh")
+            # Get AWS credentials from local service
+            try:
+                user_id = get_user_id_from_request(request)
+                aws_credentials = aws_service.get_aws_credentials(user_id)
+                logger.info(f"AWS credentials: {aws_credentials}")
+            except Exception as e:
+                logger.error(f"Failed to get AWS credentials: {str(e)}")
+                return Response({"error": "Failed to get AWS credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-            # Get aws credentials from the backend
-            aws_credentials_url = f"{BACKEND_URL}/api/v1/access-key"
-            response = requests.get(aws_credentials_url, headers={"Authorization": f"Bearer {request.auth}"})
-            aws_credentials = response.json()
-            logger.info(f"AWS credentials: {aws_credentials}")
-
-            # Get azure credentials from backend
-            response = requests.get(f"{BACKEND_URL}/api/v1/get-azure-credential",
-                                headers={
-                                    "Authorization": f"Bearer {request.auth}"
-                                })
-            if (response.status_code != 200): 
-                logger.error(f"Failed to get Azure credentials: {response.status_code} {response.text}")
+            # Get Azure credentials from local service
+            try:
+                azure_credentials = azure_service.get_azure_credentials(user_id)
+            except Exception as e:
+                logger.error(f"Failed to get Azure credentials: {str(e)}")
                 return Response({"error": "Failed to get Azure credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-            azure_credentials = response.json()
 
             env_vars = {"AWS_ACCESS_KEY_ID": aws_credentials['accessKeyId'],
                         "AWS_SECRET_ACCESS_KEY": aws_credentials['secretAccessKey'],
@@ -84,8 +84,7 @@ class AdviserRunView(APIView):
                         "AZURE_CLIENT_ID": azure_credentials['azureClientId'],
                         "AZURE_CLIENT_SECRET": azure_credentials['azureClientSecret'],
                         "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
-                        "BACKEND_URL": BACKEND_URL,
-                        "ACCESS_TOKEN": request.auth,
+                        "ACCESS_TOKEN": str(request.auth),
                         }
             def on_process_complete(exit_code, cluster_id, job_id, clean=False):
                 logger.info(f"Job completed for {job_id}")
@@ -94,55 +93,43 @@ class AdviserRunView(APIView):
                     logger.info(f"Job failed with exit code {exit_code}")
                 else:
                     new_status = "COMPLETED"
-                # Update the job status via PATCH request
-                job_status_url = f"{BACKEND_URL}/api/v1/jobs/{job_id}/status"
-                response = requests.patch(
-                    job_status_url,
-                    json={"status": new_status},
-                    headers={
-                        "Authorization": f"Bearer {request.auth}"
-                    }
-                )
-                logger.info(f"Job status updated to {new_status} for {job_id}")
-                if response.status_code != 200:
-                    logger.error(f"Failed to update job status to COMPLETED for {job_id}")
-                # Mark cluster as READY
-                cluster_status_url = f"{BACKEND_URL}/api/v1/clusters/{cluster_id}/status"
-
+                # Update the job status in local database
+                try:
+                    job_service.update_job_status(job_id, new_status)
+                    logger.info(f"Job status updated to {new_status} for {job_id}")
+                except Exception as e:
+                    logger.error(f"Failed to update job status to {new_status} for {job_id}: {str(e)}")
+                
+                # Mark cluster as READY or DELETED
                 if clean: 
                     new_status = "DELETED"
                 else:
                     new_status = "READY"
-                response = requests.patch(
-                    cluster_status_url,
-                    json={"status": new_status},
-                    headers={
-                        "Authorization": f"Bearer {request.auth}"
-                    }
-                )
-                if response.status_code != 200:
-                    logger.error(f"Failed to update cluster status to {new_status} for {cluster_id}")
+                    
+                try:
+                    cluster_service.update_cluster_status(cluster_id, new_status)
+                    logger.info(f"Cluster status updated to {new_status} for {cluster_id}")
+                except Exception as e:
+                    logger.error(f"Failed to update cluster status to {new_status} for {cluster_id}: {str(e)}")
             if (job_run_info["force_create"]):
                 logger.info("Force creating cluster")
-                # Create a cluster and a job in backend
-                cluster_create_url = f"{BACKEND_URL}/api/v1/clusters"
-                response = requests.post(cluster_create_url, headers={"Authorization": f"Bearer {request.auth}"}, json={
-                  "cloud": job_run_info['cloud'],
-                  "instanceType": job_run_info['instance_type'],
-                  "region": job_run_info['region'],
-                  "setup": job_run_info['setup'],
-                  "workDir": job_run_info['work_dir'],
-                  "status": "INUSE"
-                })
-
-                if response.status_code != 200:
-                    logger.error(f"Failed to create cluster: {response.status_code} {response.text}")
+                # Create a cluster in local database with INUSE status
+                try:
+                    cluster_info = cluster_service.create_cluster(
+                        user_id=user_id,
+                        cloud=job_run_info['cloud'],
+                        instance_type=job_run_info['instance_type'],
+                        region=job_run_info['region'],
+                        setup=job_run_info['setup'],
+                        work_dir=job_run_info['work_dir'],
+                        status="INUSE"  # Set status to INUSE
+                    )
+                    logger.info(f"Cluster to be created: {cluster_info}")
+                    cluster_name = cluster_info['name']
+                    cluster_id = cluster_info['id']
+                except Exception as e:
+                    logger.error(f"Failed to create cluster: {str(e)}")
                     return Response({"message": "Failed to create cluster", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
-
-                cluster_info = response.json()['cluster']
-                logger.info(f"Cluster to be created: {cluster_info}")
-                cluster_name = cluster_info['name']
-                cluster_id = cluster_info['id']
 
                 # Save the uploaded zip file
                 zip_file = request.FILES['zip_file']
@@ -156,30 +143,26 @@ class AdviserRunView(APIView):
                 unzipped_folder_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster_name}_workdir"
                 job_run_info['work_dir'] = unzipped_folder_path
 
-                # Create a job record in the database
-                response = requests.post(f"{BACKEND_URL}/api/v1/jobs", json={
-                    "setup": cluster_info["setup"],
-                    "run": job_run_info["run"],
-                    "workDir": job_run_info["work_dir"],
-                    "mount": job_run_info["mount"],
-                    "cloud": cluster_info["cloud"],
-                    "clusterId": cluster_id
-                }, headers={
-                    "Authorization": f"Bearer {request.auth}"
-                })
-                if response.status_code not in [200, 201]:
-                    logger.error(f"Failed to create job for {cluster_id}")
-                    # Mark cluster as DELETED
-                    cluster_status_url = f"{BACKEND_URL}/api/v1/clusters/{cluster_id}/status"
-                    response = requests.patch(
-                        cluster_status_url,
-                        json={"status": "DELETED"},
-                        headers={
-                            "Authorization": f"Bearer {request.auth}"
-                        }
+                # Create a job record in the local database
+                try:
+                    job = job_service.create_job(
+                        user_id=user_id,
+                        run=job_run_info["run"],
+                        work_dir=job_run_info["work_dir"],
+                        setup=cluster_info["setup"],
+                        mount=job_run_info["mount"],
+                        cloud=cluster_info["cloud"],
+                        cluster_id=cluster_id
                     )
+                    job_id = job["id"]
+                except Exception as e:
+                    logger.error(f"Failed to create job for {cluster_id}: {str(e)}")
+                    # Mark cluster as DELETED
+                    try:
+                        cluster_service.update_cluster_status(cluster_id, "DELETED")
+                    except Exception as delete_error:
+                        logger.error(f"Failed to update cluster status to DELETED for {cluster_id}: {str(delete_error)}")
                     return Response({"message": "Failed to create job", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
-                job_id = response.json()["job"]["id"]
 
                 if job_run_info["mount"] != "":
                     if cluster_info["cloud"] == "aws":
@@ -187,18 +170,12 @@ class AdviserRunView(APIView):
                     elif cluster_info["cloud"] == "azure":
                         client_hash = hashlib.sha256(azure_credentials['azureClientId'].encode()).hexdigest()[:10]  # 10 hex chars
                         bucket_name = f"adv{client_hash}c{cluster_id}j{job_id}"[:24].lower()
-                    # Update bucket name in backend database
-                    update_bucket_name_url = f"{BACKEND_URL}/api/v1/jobs/{job_id}/bucket"
-                    response = requests.patch(
-                        update_bucket_name_url,
-                        json={"bucketName": bucket_name},
-                        headers={
-                            "Authorization": f"Bearer {request.auth}"
-                        }
-                    )
-                    if response.status_code != 200:
-                        logger.error(f"Failed to update bucket name for job {job_id}")
-                    logger.info("Bucket name updated in backend database")
+                    # Update bucket name in local database
+                    try:
+                        job_service.update_job_bucket_name(job_id, bucket_name)
+                        logger.info("Bucket name updated in local database")
+                    except Exception as e:
+                        logger.error(f"Failed to update bucket name for job {job_id}: {str(e)}")
 
                 # Stream output from worker that provisions a new cluster and runs a command on it
                 def log_launch_worker_stream():
@@ -228,48 +205,41 @@ class AdviserRunView(APIView):
 
                 return StreamingHttpResponse(log_launch_worker_stream(), content_type='text/plain')
 
-            # Get cluster info from the backend
-            cluster_info_url = f"{BACKEND_URL}/api/v1/users/clusters/{job_run_info['cluster_id']}"
-            response = requests.get(cluster_info_url, headers={"Authorization": f"Bearer {request.auth}"})
-            if response.status_code != 200:
-                logger.error(f"Failed to get cluster info for {job_run_info['cluster_id']}")
+            # Get cluster info from local database
+            try:
+                cluster_info = cluster_service.get_cluster_by_id(job_run_info['cluster_id'])
+                if cluster_info['status'] != "READY":
+                    logger.error(f"Cluster {job_run_info['cluster_id']} is not ready")
+                    return Response({"message": "Cluster is not ready", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
+                logger.info(f"Cluster info: {cluster_info}")
+            except Exception as e:
+                logger.error(f"Failed to get cluster info for {job_run_info['cluster_id']}: {str(e)}")
                 return Response({"message": "Failed to get cluster info", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
-            cluster_info = response.json()['cluster']
-            if cluster_info['status'] != "READY":
-                logger.error(f"Cluster {job_run_info['cluster_id']} is not ready")
-                return Response({"message": "Cluster is not ready", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
-            logger.info(f"Cluster info: {cluster_info}")
 
             # Mark cluster as INUSE
-            cluster_status_url = f"{BACKEND_URL}/api/v1/clusters/{job_run_info['cluster_id']}/status"
-            response = requests.patch(
-                cluster_status_url,
-                json={"status": "INUSE"},
-                headers={
-                    "Authorization": f"Bearer {request.auth}"
-                }
-            )
-            if response.status_code != 200:
-                logger.error(f"Failed to update cluster status to INUSE for {job_run_info['cluster_id']}")
+            try:
+                cluster_service.update_cluster_status(job_run_info['cluster_id'], "INUSE")
+                logger.info(f"Cluster status updated to INUSE for {job_run_info['cluster_id']}")
+            except Exception as e:
+                logger.error(f"Failed to update cluster status to INUSE for {job_run_info['cluster_id']}: {str(e)}")
                 return Response({"message": "Failed to update cluster status", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
-            logger.info(f"Cluster status updated to INUSE for {job_run_info['cluster_id']}")
 
-            # Create job record in the database
-            response = requests.post(f"{BACKEND_URL}/api/v1/jobs", json={
-                "setup": job_run_info["setup"],
-                "run": job_run_info["run"],
-                "workDir": job_run_info["work_dir"],
-                "mount": job_run_info["mount"],
-                "cloud": cluster_info["cloud"],
-                "clusterId": job_run_info["cluster_id"]
-            }, headers={
-                "Authorization": f"Bearer {request.auth}"
-            })
-            if response.status_code != 200:
-                logger.error(f"Failed to create job for {job_run_info['cluster_id']}")
+            # Create job record in the local database
+            try:
+                job = job_service.create_job(
+                    user_id=user_id,
+                    run=job_run_info["run"],
+                    work_dir=job_run_info["work_dir"],
+                    setup=job_run_info["setup"],
+                    mount=job_run_info["mount"],
+                    cloud=cluster_info["cloud"],
+                    cluster_id=job_run_info["cluster_id"]
+                )
+                logger.info(f"Job created: {job}")
+                job_id = job["id"]
+            except Exception as e:
+                logger.error(f"Failed to create job for {job_run_info['cluster_id']}: {str(e)}")
                 return Response({"message": "Failed to create job", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
-            logger.info(f"Job created: {response.json()}")
-            job_id = response.json()["job"]["id"]
 
             # Save the uploaded zip file
             zip_file = request.FILES['zip_file']
@@ -290,18 +260,12 @@ class AdviserRunView(APIView):
                     client_hash = hashlib.sha256(azure_credentials['azureClientId'].encode()).hexdigest()[:10]  # 10 hex chars
                     bucket_name = f"adv{client_hash}c{job_run_info['cluster_id']}j{job_id}"[:24].lower()
 
-                # Update bucket name in backend database
-                update_bucket_name_url = f"{BACKEND_URL}/api/v1/jobs/{job_id}/bucket"
-                response = requests.patch(
-                    update_bucket_name_url,
-                    json={"bucketName": bucket_name},
-                    headers={
-                        "Authorization": f"Bearer {request.auth}"
-                    }
-                )
-                if response.status_code != 200:
-                    logger.error(f"Failed to update bucket name for job {job_id}")
-                logger.info("Bucket name updated in backend database")
+                # Update bucket name in local database
+                try:
+                    job_service.update_job_bucket_name(job_id, bucket_name)
+                    logger.info("Bucket name updated in local database")
+                except Exception as e:
+                    logger.error(f"Failed to update bucket name for job {job_id}: {str(e)}")
             
             # Stream output from worker that executes a command on an existing cluster
             # Combine setup and run commands using bash subshells

@@ -52,6 +52,7 @@ REST_FRAMEWORK = {
         'rest_framework.permissions.IsAuthenticated',
     ],
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    'UNAUTHENTICATED_USER': None,  # Return None for unauthenticated requests instead of AnonymousUser
 }
 
 # DRF Spectacular settings
@@ -60,6 +61,21 @@ SPECTACULAR_SETTINGS = {
     'DESCRIPTION': 'API for managing cloud resources and running adviser jobs',
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
+    'AUTHENTICATION_WHITELIST': [
+        'api.authentication.JWTAuthentication',
+    ],
+    'SCHEMA_PATH_PREFIX': '/api/v1',
+    'APPEND_COMPONENTS': {
+        'securitySchemes': {
+            'JWTAuth': {
+                'type': 'http',
+                'scheme': 'bearer',
+                'bearerFormat': 'JWT',
+                'description': 'Enter your JWT token in the format: Bearer <token>'
+            }
+        }
+    },
+    'SECURITY': [{'JWTAuth': []}],
 }
 
 MIDDLEWARE = [
@@ -71,6 +87,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "api.middleware.RequestLoggingMiddleware",  # Add request logging middleware
 ]
 
 # CORS settings
@@ -100,6 +117,20 @@ ROOT_URLCONF = "adviser_cloud_proxy.urls"
 
 AUTH0_ISSUER = os.getenv("ISSUER_BASE_URL")
 AUTH0_AUDIENCE = os.getenv("AUDIENCE")
+AUTH0_CLIENT_ID = os.getenv("AUTH0_ADVISER_WEB_CLIENT_ID")
+AUTH0_CLIENT_SECRET = os.getenv("AUTH0_ADVISER_WEB_CLIENT_SECRET")
+AUTH0_MANAGEMENT_CLIENT_ID = os.getenv("AUTH0_MANAGEMENT_CLIENT_ID")
+AUTH0_MANAGEMENT_CLIENT_SECRET = os.getenv("AUTH0_MANAGEMENT_CLIENT_SECRET")
+
+# Stripe settings
+STRIPE_SECRET_KEY = os.getenv("STRIPE_SECRET_KEY")
+STRIPE_PUBLISHABLE_KEY = os.getenv("STRIPE_PUBLISHABLE_KEY")
+
+# Azure settings
+AZURE_TENANT_ID = os.getenv("AZURE_TENANT_ID")
+AZURE_CLIENT_ID = os.getenv("AZURE_CLIENT_ID")
+AZURE_CLIENT_SECRET = os.getenv("AZURE_CLIENT_SECRET")
+AZURE_SUBSCRIPTION_ID = os.getenv("AZURE_SUBSCRIPTION_ID")
 
 TEMPLATES = [
     {
@@ -129,6 +160,9 @@ DATABASES = {
         "NAME": BASE_DIR / "db.sqlite3",
     }
 }
+
+# Database URL for external access (used in custom db_utils)
+DATABASE_URL = os.environ.get('DATABASE_URL', "mysql://admin:***REMOVED***@adviser-stage-backend-db.cnqc0gcu6ssu.us-west-2.rds.amazonaws.com:3306/adviser")
 
 
 # Password validation

@@ -8,6 +8,8 @@ sys.path.append(grandparent_dir)
 from private_skypilot.sky import Task, AWS, Azure, Resources, launch, Storage, StorageMode, StoreType
 from api.utils.store_utils import add_store_with_retries
 import requests
+# Use absolute import instead of relative import
+from api.services import job_service
 
 """
 Worker script that provisions a new cloud cluster and runs a command on it.
@@ -41,7 +43,6 @@ clean = True if clean.lower() == "true" else False
 cloud_provider = AWS() if cloud.lower() == "aws" else Azure()
 storage_type = StoreType.S3 if cloud.lower() == "aws" else StoreType.AZURE
 task = Task(setup=setup_command, run=run_command, workdir=workdir)
-BACKEND_URL = os.environ.get("BACKEND_URL", "https://api.adviser.sh")
 ACCESS_TOKEN = os.environ.get("ACCESS_TOKEN", "")
 if mount != "" and bucket_name != "":
     storage = Storage(name=bucket_name, mode=StorageMode.MOUNT)
@@ -49,14 +50,10 @@ if mount != "" and bucket_name != "":
     if (cloud.lower() == "azure"):
             storage_account_name = storage.stores[StoreType.AZURE].storage_account_name
             resource_group_name = storage.stores[StoreType.AZURE].resource_group_name
-            response = requests.patch(f"{BACKEND_URL}/api/v1/jobs/{job_id}/azure-storage", json={
-                "azureStorageAccount": storage_account_name,
-                "azureStorageResourceGroup": resource_group_name
-            }, headers={
-                "Authorization": f"Bearer {ACCESS_TOKEN}"
-            })
-            if (response.status_code != 200):
-                print(f"Failed to update job with Azure storage account: {response.status_code} - {response.text}")
+            try:
+                job_service.update_job_azure_storage(job_id, storage_account_name, resource_group_name)
+            except Exception as e:
+                print(f"Failed to update job with Azure storage account: {str(e)}")
                 raise Exception("Failed to update job with Azure storage account")
     task.set_storage_mounts({
             f'~/adviser_workdir/{mount}': storage

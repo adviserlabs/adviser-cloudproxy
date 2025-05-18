@@ -8,8 +8,8 @@ sys.path.append(grandparent_dir)
 from private_skypilot.sky import Task, AWS, Azure, Resources, launch
 
 def parse_arguments():
-    if len(sys.argv) != 7:
-        print("Usage: python cluster_create_worker.py <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name>")
+    if len(sys.argv) != 8:
+        print("Usage: python cluster_create_worker.py <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <instance_count>")
         sys.exit(1)
     
     setup_command = sys.argv[1]
@@ -18,18 +18,24 @@ def parse_arguments():
     instance_type = sys.argv[4]
     region = sys.argv[5]
     cluster_name = sys.argv[6]
+    instance_count = int(sys.argv[7])
     
-    return setup_command, workdir, cloud, instance_type, region, cluster_name
+    return setup_command, workdir, cloud, instance_type, region, cluster_name, instance_count
 
-setup_command, workdir, cloud, instance_type, region, cluster_name = parse_arguments()
+setup_command, workdir, cloud, instance_type, region, cluster_name, instance_count = parse_arguments()
 print(f"setup_command: {setup_command}", flush=True)
 print(f"workdir: {workdir}", flush=True)
 print(f"cloud: {cloud}", flush=True)
 print(f"instance_type: {instance_type}", flush=True)
 print(f"region: {region}", flush=True)
 print(f"cluster_name: {cluster_name}", flush=True)
+print(f"instance_count: {instance_count}", flush=True)
 cloud = AWS() if cloud.lower() == "aws" else Azure()
-task = Task(setup=setup_command, workdir=workdir)
+
+# skypilot uses "num_nodes" for instance count
+task = Task(setup=setup_command, workdir=workdir, num_nodes=instance_count)
+
 task.set_resources(
     Resources(cloud=cloud, instance_type=instance_type, region=region))
+
 launch(task, cluster_name=cluster_name)
