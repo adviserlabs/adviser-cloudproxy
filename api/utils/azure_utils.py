@@ -59,92 +59,161 @@ class AzureSubscriptionManager:
         Returns:
             dict: Subscription details including ID and resource group
         """
+        import uuid
+        import requests  # Using requests directly to follow the TypeScript implementation closely
+        
         try:
-            # In a production environment, you would use the Azure EA/MCA API to create a subscription
-            # For brevity, we're using a simplified approach here
+            # Check if Azure is disabled
+            is_azure_enabled = os.environ.get("ENABLE_AZURE", "True").lower() == "true"
+            if not is_azure_enabled:
+                logger.info("Azure is disabled. Returning mock subscription ID")
+                mock_subscription_id = f"mock-subscription-{uuid.uuid4()}"
+                return {
+                    "subscription_id": mock_subscription_id,
+                    "resource_group": "mock-resource-group"
+                }
             
-            # Get billing accounts using the billing client
-            billing_accounts = list(self.billing_client.billing_accounts.list())
-            if not billing_accounts:
-                raise Exception("No billing accounts found - the service principal needs Billing Administrator role")
+            # Get access token for Azure Management API
+            # The existing credential is already set up to get tokens
+            scope = "https://management.azure.com/.default"
+            token = self.credential.get_token(scope)
             
-            # Get the first billing account
-            billing_account = billing_accounts[0]
-            logger.debug(f"Using billing account: {billing_account.name}")
+            # Set up authorization header with the token
+            headers = {
+                "Authorization": f"Bearer {token.token}",
+                "Content-Type": "application/json"
+            }
             
-            # Get billing profiles for the account
-            billing_profiles = list(self.billing_client.billing_profiles.list(billing_account.name))
-            if not billing_profiles:
-                raise Exception("No billing profiles found in the billing account")
+            # 1. Get billing accounts
+            billing_accounts_url = "https://management.azure.com/providers/Microsoft.Billing/billingaccounts/?api-version=2020-05-01"
+            response = requests.get(billing_accounts_url, headers=headers)
             
-            # Get the first billing profile
-            billing_profile = billing_profiles[0]
-            logger.debug(f"Using billing profile: {billing_profile.name}")
+            if response.status_code != 200:
+                logger.error(f"Failed to get billing accounts: {response.status_code} - {response.text}")
+                raise Exception(f"Failed to get billing accounts: {response.status_code}")
+                
+            billing_accounts = response.json()
+            if not billing_accounts.get('value') or len(billing_accounts['value']) == 0:
+                raise Exception("No billing accounts found")
+                
+            billing_account = billing_accounts['value'][0]
+            logger.debug(f"Using billing account: {billing_account['name']}")
             
-            # Get invoice sections
-            invoice_sections = list(self.billing_client.invoice_sections.list_by_billing_profile(
-                billing_account.name, 
-                billing_profile.name
-            ))
-            if not invoice_sections:
-                raise Exception("No invoice sections found in the billing profile")
+            # 2. Get billing profiles
+            billing_profiles_url = f"https://management.azure.com/providers/Microsoft.Billing/billingaccounts/{billing_account['name']}/billingprofiles/?api-version=2020-05-01"
+            response = requests.get(billing_profiles_url, headers=headers)
             
-            # Get the first invoice section
-            invoice_section = invoice_sections[0]
-            logger.debug(f"Using invoice section: {invoice_section.name}")
+            if response.status_code != 200:
+                logger.error(f"Failed to get billing profiles: {response.status_code} - {response.text}")
+                raise Exception(f"Failed to get billing profiles: {response.status_code}")
+                
+            billing_profiles = response.json()
+            if not billing_profiles.get('value') or len(billing_profiles['value']) == 0:
+                raise Exception("No billing profiles found")
+                
+            billing_profile = billing_profiles['value'][0]
+            logger.debug(f"Using billing profile: {billing_profile['name']}")
             
-            # Normalize organization name for Azure naming requirements
+            # 3. Get invoice sections
+            invoice_sections_url = f"https://management.azure.com{billing_profile['id']}/invoicesections?api-version=2020-05-01"
+            response = requests.get(invoice_sections_url, headers=headers)
+            
+            if response.status_code != 200:
+                logger.error(f"Failed to get invoice sections: {response.status_code} - {response.text}")
+                raise Exception(f"Failed to get invoice sections: {response.status_code}")
+                
+            invoice_sections = response.json()
+            if not invoice_sections.get('value') or len(invoice_sections['value']) == 0:
+                raise Exception("No invoice sections found")
+                
+            invoice_section = invoice_sections['value'][0]
+            logger.debug(f"Using invoice section: {invoice_section['name']}")
+            
+            # 4. Create subscription
+            alias_id = str(uuid.uuid4())
+            create_subscription_url = f"https://management.azure.com/providers/Microsoft.Subscription/aliases/{alias_id}?api-version=2021-10-01"
+            
+            subscription_data = {
+                "properties": {
+                    "billingScope": invoice_section['id'],
+                    "displayName": organization_name,
+                    "workload": "Production"
+                }
+            }
+            
+            response = requests.put(create_subscription_url, json=subscription_data, headers=headers)
+            
+            if response.status_code not in [200, 201, 202]:
+                logger.error(f"Failed to create subscription: {response.status_code} - {response.text}")
+                raise Exception(f"Failed to create subscription: {response.status_code}")
+                
+            # The subscription creation is asynchronous
+            # We may need to poll for completion
+            if response.status_code == 202:
+                # Get the URL to check status from the Location header
+                status_url = response.headers.get('Location')
+                if not status_url:
+                    raise Exception("No status URL in response")
+                    
+                # Poll for completion
+                for _ in range(10):  # Try for a reasonable number of times
+                    logger.debug(f"Polling subscription creation status")
+                    status_response = requests.get(status_url, headers=headers)
+                    
+                    if status_response.status_code == 200:
+                        subscription_result = status_response.json()
+                        logger.info(f"Subscription created: {subscription_result}")
+                        break
+                        
+                    # Not complete yet, wait a bit
+                    time.sleep(5)
+                else:
+                    # If we get here, we've timed out waiting for the subscription
+                    raise Exception("Subscription creation timed out")
+            else:
+                # If we got a 200 or 201, we can use the response directly
+                subscription_result = response.json()
+            
+            # Extract the subscription ID from the result
+            subscription_id = subscription_result.get('properties', {}).get('subscriptionId')
+            if not subscription_id:
+                raise Exception("No subscription ID in response")
+                
+            logger.info(f"Successfully created Azure subscription: {subscription_id}")
+            
+            # 5. Create a resource group for the new subscription
+            # Wait a bit for the subscription to be ready for resource group creation
+            time.sleep(10)
+            
+            # Clean org name for resource group naming
             clean_org_name = organization_name.lower().replace(" ", "-")
-            subscription_name = f"adviser-{clean_org_name}"
-            
-            # Create a new subscription enrollment
-            enrollment_response = self.billing_client.subscription_operations.create_subscription(
-                billing_account_name=billing_account.name,
-                billing_profile_name=billing_profile.name,
-                invoice_section_name=invoice_section.name,
-                body={
-                    "displayName": subscription_name,
-                    "skuId": "0001", # Standard subscription
-                    "costCenter": "Adviser",
-                    "owner": {
-                        "objectId": os.environ.get('AZURE_TENANT_ID', ''),  # Use tenant ID as the owner
-                    }
-                }
-            )
-            
-            # The subscription creation is asynchronous, so we need to wait for it to complete
-            # For EA/MCA subscriptions, the API returns the subscription ID directly
-            subscription_id = enrollment_response.subscription_id
-            
-            # Wait a bit for the subscription to be ready
-            logger.info(f"Azure subscription creation initiated with ID: {subscription_id}")
-            time.sleep(30)  # Wait for subscription to be registered
-            
-            # Create a resource group for the subscription
-            resource_client = ResourceManagementClient(
-                self.credential, 
-                subscription_id
-            )
-            
             resource_group_name = f"adviser-{clean_org_name}-rg"
-            resource_group = resource_client.resource_groups.create_or_update(
-                resource_group_name,
-                {
-                    "location": "eastus",  # Default location
-                    "tags": {
-                        "organization": organization_name,
-                        "contact": email,
-                        "managed-by": "adviser"
+            
+            # Create the resource management client for the new subscription
+            resource_client = ResourceManagementClient(self.credential, subscription_id)
+            
+            # Create the resource group
+            try:
+                resource_group = resource_client.resource_groups.create_or_update(
+                    resource_group_name,
+                    {
+                        "location": "eastus",  # Default location
+                        "tags": {
+                            "organization": organization_name,
+                            "contact": email,
+                            "managed-by": "adviser"
+                        }
                     }
-                }
-            )
+                )
+                logger.info(f"Created resource group: {resource_group.name}")
+            except Exception as e:
+                logger.error(f"Failed to create resource group: {str(e)}")
+                # Continue with the subscription ID even if resource group creation fails
+                resource_group_name = ""
             
-            logger.info(f"Successfully created Azure subscription {subscription_id} for {organization_name}")
-            
-            # Return both subscription_id and resource_group for future use
             return {
                 "subscription_id": subscription_id,
-                "resource_group": resource_group_name  # Keep this for future use by other components
+                "resource_group": resource_group_name
             }
             
         except Exception as e:
