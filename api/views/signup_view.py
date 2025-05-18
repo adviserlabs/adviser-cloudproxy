@@ -61,7 +61,7 @@ class SignupView(APIView):
             # 1. Check if user already exists in Stripe
             try:
                 stripe.api_key = settings.STRIPE_SECRET_KEY
-                stripe_customers = stripe.Customer.list(email=email)
+                stripe_customers = stripe.Customer.list(email=user_email)
                 if stripe_customers.data:
                     return Response(
                         {"error": "User with this email already exists in payment system"}, 
@@ -75,7 +75,7 @@ class SignupView(APIView):
             check_user_query = """
             SELECT id FROM user WHERE email = %s
             """
-            existing_user = DatabaseConnection.execute_query(check_user_query, (email,), fetch_one=True)
+            existing_user = DatabaseConnection.execute_query(check_user_query, (user_email,), fetch_one=True)
             
             if existing_user:
                 return Response(
@@ -103,7 +103,8 @@ class SignupView(APIView):
             self._update_auth0_user_metadata(auth0_user_id, stripe_customer.id)
             
             # Create AWS account
-            aws_account_email = f"customer+{prefixed_org_name}@adviser.sh"
+            auth0_id_stripped = auth0_user_id.replace('|', '')
+            aws_account_email = f"customer+${auth0_id_stripped}@adviser.sh"
             aws_role_name = "OrganizationAccountAccessRole"
             try:
                 aws_result = aws_account_manager.create_account(
@@ -112,6 +113,7 @@ class SignupView(APIView):
                     role_name=aws_role_name
                 )
                 aws_account_id = aws_result["account_id"]
+                aws_account_req_id = aws_result["aws_account_req_id"]
                 logger.info(f"Created AWS account: {aws_account_id}")
             except Exception as e:
                 logger.error(f"Error creating AWS account: {str(e)}")
@@ -121,10 +123,9 @@ class SignupView(APIView):
             try:
                 azure_result = azure_subscription_manager.create_subscription(
                     organization_name=prefixed_org_name,
-                    email=email
+                    email=user_email
                 )
                 azure_subscription_id = azure_result["subscription_id"]
-                azure_resource_group = azure_result["resource_group"]
                 logger.info(f"Created Azure subscription: {azure_subscription_id}")
             except Exception as e:
                 logger.error(f"Error creating Azure subscription: {str(e)}")
@@ -133,17 +134,16 @@ class SignupView(APIView):
             # 7. Create organization in database
             insert_org_query = """
             INSERT INTO organization (
-                name, admin_email, stripe_customer_id, 
-                aws_account_id, aws_account_email, aws_role_name,
-                azure_subscription_id, azure_resource_group
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                name, admin_email, stripe_customer_id, aws_account_id, aws_account_req_id,
+                azure_subscription_id
+            ) VALUES (%s, %s, %s, %s, %s, %s)
             """
             org_result = DatabaseConnection.execute_query(
                 insert_org_query, 
                 (
                     prefixed_org_name, user_email, stripe_customer.id, 
-                    aws_account_id, aws_account_email, aws_role_name,
-                    azure_subscription_id, azure_resource_group
+                    aws_account_id, aws_account_req_id,
+                    azure_subscription_id
                 )
             )
             
