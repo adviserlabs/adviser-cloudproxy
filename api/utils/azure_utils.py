@@ -1,7 +1,10 @@
 import os
+import secrets
+import time
 from azure.identity import ClientSecretCredential
 from azure.mgmt.subscription import SubscriptionClient
 from azure.mgmt.resource import ResourceManagementClient
+from azure.mgmt.billing import BillingManagementClient
 from django.conf import settings
 from ..utils.logger import LoggerSingleton
 
@@ -30,8 +33,15 @@ class AzureSubscriptionManager:
                 client_secret=client_secret
             )
             
-            # Initialize the subscription client
+            # Get the subscription ID from environment
+            subscription_id = os.environ.get('AZURE_SUBSCRIPTION_ID')
+            if not subscription_id:
+                logger.warning("AZURE_SUBSCRIPTION_ID not set, using default subscription ID")
+                subscription_id = "00000000-0000-0000-0000-000000000000"
+            
+            # Initialize the clients
             self.subscription_client = SubscriptionClient(self.credential)
+            self.billing_client = BillingManagementClient(self.credential, subscription_id=subscription_id)
             
             logger.debug("Azure clients initialized successfully")
         except Exception as e:
@@ -53,42 +63,62 @@ class AzureSubscriptionManager:
             # In a production environment, you would use the Azure EA/MCA API to create a subscription
             # For brevity, we're using a simplified approach here
             
-            # Get the billing account and profile information
-            # This would be obtained from your EA/MCA billing account
-            billing_accounts = list(self.subscription_client.billing_accounts.list())
+            # Get billing accounts using the billing client
+            billing_accounts = list(self.billing_client.billing_accounts.list())
             if not billing_accounts:
-                raise Exception("No billing accounts found")
-                
+                raise Exception("No billing accounts found - the service principal needs Billing Administrator role")
+            
+            # Get the first billing account
             billing_account = billing_accounts[0]
-            billing_profiles = list(self.subscription_client.billing_profiles.list(billing_account.name))
+            logger.debug(f"Using billing account: {billing_account.name}")
+            
+            # Get billing profiles for the account
+            billing_profiles = list(self.billing_client.billing_profiles.list(billing_account.name))
             if not billing_profiles:
-                raise Exception("No billing profiles found")
-                
+                raise Exception("No billing profiles found in the billing account")
+            
+            # Get the first billing profile
             billing_profile = billing_profiles[0]
+            logger.debug(f"Using billing profile: {billing_profile.name}")
+            
+            # Get invoice sections
+            invoice_sections = list(self.billing_client.invoice_sections.list_by_billing_profile(
+                billing_account.name, 
+                billing_profile.name
+            ))
+            if not invoice_sections:
+                raise Exception("No invoice sections found in the billing profile")
+            
+            # Get the first invoice section
+            invoice_section = invoice_sections[0]
+            logger.debug(f"Using invoice section: {invoice_section.name}")
             
             # Normalize organization name for Azure naming requirements
             clean_org_name = organization_name.lower().replace(" ", "-")
             subscription_name = f"adviser-{clean_org_name}"
             
-            # Create the subscription
-            # Note: In a real implementation, you would need appropriate permissions
-            # and potentially a different API depending on your Azure agreement type
-            subscription_info = self.subscription_client.subscription_operations.create_subscription(
+            # Create a new subscription enrollment
+            enrollment_response = self.billing_client.subscription_operations.create_subscription(
                 billing_account_name=billing_account.name,
                 billing_profile_name=billing_profile.name,
-                invoice_section_name=billing_profile.invoice_sections[0].name,
-                subscription_creation_parameters={
-                    "display_name": subscription_name,
-                    "billing_profile_id": billing_profile.id,
-                    "sku": {
-                        "name": "standard"
-                    },
-                    "cost_center": "Adviser"
+                invoice_section_name=invoice_section.name,
+                body={
+                    "displayName": subscription_name,
+                    "skuId": "0001", # Standard subscription
+                    "costCenter": "Adviser",
+                    "owner": {
+                        "objectId": os.environ.get('AZURE_TENANT_ID', ''),  # Use tenant ID as the owner
+                    }
                 }
             )
             
-            # Wait for the subscription to be created
-            subscription_id = subscription_info.subscription_id
+            # The subscription creation is asynchronous, so we need to wait for it to complete
+            # For EA/MCA subscriptions, the API returns the subscription ID directly
+            subscription_id = enrollment_response.subscription_id
+            
+            # Wait a bit for the subscription to be ready
+            logger.info(f"Azure subscription creation initiated with ID: {subscription_id}")
+            time.sleep(30)  # Wait for subscription to be registered
             
             # Create a resource group for the subscription
             resource_client = ResourceManagementClient(
