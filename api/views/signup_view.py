@@ -43,17 +43,19 @@ class SignupView(APIView):
         if not serializer.is_valid():
             return Response({"error": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
             
-        name = serializer.validated_data.get('name')
-        email = serializer.validated_data.get('email')
-        password = serializer.validated_data.get('password')
-        organization_name = serializer.validated_data.get('organization')
+        user_name = serializer.validated_data.get('name')
+        user_email = serializer.validated_data.get('email')
+        user_password = serializer.validated_data.get('password')
+        user_organization_name = serializer.validated_data.get('organization')
+
+        # TODO: if this is environment=staging, then make prefix "stage-"
         org_prefix = "cust-"
         
         # Create org_name with prefix if not already there
-        if not organization_name.startswith(org_prefix):
-            org_name = f"{org_prefix}{organization_name}"
+        if not user_organization_name.startswith(org_prefix):
+            prefixed_org_name = f"{org_prefix}{user_organization_name}"
         else:
-            org_name = organization_name
+            prefixed_org_name = user_organization_name
             
         try:
             # 1. Check if user already exists in Stripe
@@ -85,7 +87,7 @@ class SignupView(APIView):
             check_org_query = """
             SELECT id FROM organization WHERE name = %s
             """
-            existing_org = DatabaseConnection.execute_query(check_org_query, (org_name,), fetch_one=True)
+            existing_org = DatabaseConnection.execute_query(check_org_query, (prefixed_org_name,), fetch_one=True)
             
             if existing_org:
                 return Response(
@@ -93,14 +95,40 @@ class SignupView(APIView):
                     status=status.HTTP_409_CONFLICT
                 )
             
-            # 4. Create user in Auth0
-            auth0_user_id = self._create_auth0_user(name, email, password)
-            
-            # 5. Create customer in Stripe
-            stripe_customer = self._create_stripe_customer(name, email, auth0_user_id)
+            # 4. Create user in Auth0+Stripe
+            auth0_user_id = self._create_auth0_user(user_name, user_email, user_password)
+            stripe_customer = self._create_stripe_customer(user_name, user_email, auth0_user_id)
             
             # 6. Update Auth0 user with Stripe customer ID
             self._update_auth0_user_metadata(auth0_user_id, stripe_customer.id)
+            
+            # Create AWS account
+            aws_account_email = f"customer+{prefixed_org_name}@adviser.sh"
+            aws_role_name = "OrganizationAccountAccessRole"
+            try:
+                aws_result = aws_account_manager.create_account(
+                    email=aws_account_email,
+                    account_name=prefixed_org_name,
+                    role_name=aws_role_name
+                )
+                aws_account_id = aws_result["account_id"]
+                logger.info(f"Created AWS account: {aws_account_id}")
+            except Exception as e:
+                logger.error(f"Error creating AWS account: {str(e)}")
+                raise
+            
+            # Create Azure subscription and resource group
+            try:
+                azure_result = azure_subscription_manager.create_subscription(
+                    organization_name=prefixed_org_name,
+                    email=email
+                )
+                azure_subscription_id = azure_result["subscription_id"]
+                azure_resource_group = azure_result["resource_group"]
+                logger.info(f"Created Azure subscription: {azure_subscription_id}")
+            except Exception as e:
+                logger.error(f"Error creating Azure subscription: {str(e)}")
+                raise
             
             # 7. Create organization in database
             insert_org_query = """
@@ -110,51 +138,10 @@ class SignupView(APIView):
                 azure_subscription_id, azure_resource_group
             ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             """
-            
-            # Create AWS account
-            aws_account_email = f"customer+{org_name}@adviser.sh"
-            aws_role_name = "OrganizationAccountAccessRole"
-            try:
-                aws_result = aws_account_manager.create_account(
-                    email=aws_account_email,
-                    account_name=org_name,
-                    role_name=aws_role_name
-                )
-                aws_account_id = aws_result["account_id"]
-                logger.info(f"Created AWS account: {aws_account_id}")
-            except Exception as e:
-                logger.error(f"Error creating AWS account: {str(e)}")
-                # In development, use dummy values if AWS creation fails
-                if settings.DEBUG:
-                    aws_account_id = "123456789012"  # Example AWS numeric account ID
-                    logger.warning("DEBUG mode: Using dummy AWS account ID")
-                else:
-                    raise
-            
-            # Create Azure subscription and resource group
-            try:
-                azure_result = azure_subscription_manager.create_subscription(
-                    organization_name=org_name,
-                    email=email
-                )
-                azure_subscription_id = azure_result["subscription_id"]
-                azure_resource_group = azure_result["resource_group"]
-                logger.info(f"Created Azure subscription: {azure_subscription_id}")
-            except Exception as e:
-                logger.error(f"Error creating Azure subscription: {str(e)}")
-                # In development, use dummy values if Azure creation fails
-                if settings.DEBUG:
-                    azure_subscription_id = f"dummy-azure-sub-{secrets.token_hex(6)}"
-                    azure_resource_group = f"dummy-azure-rg-{secrets.token_hex(6)}"
-                    logger.warning("DEBUG mode: Using dummy Azure subscription values")
-                else:
-                    raise
-            
-            # Insert organization
             org_result = DatabaseConnection.execute_query(
                 insert_org_query, 
                 (
-                    org_name, email, stripe_customer.id, 
+                    prefixed_org_name, user_email, stripe_customer.id, 
                     aws_account_id, aws_account_email, aws_role_name,
                     azure_subscription_id, azure_resource_group
                 )
@@ -166,20 +153,18 @@ class SignupView(APIView):
             get_org_query = """
             SELECT id FROM organization WHERE name = %s
             """
-            org = DatabaseConnection.execute_query(get_org_query, (org_name,), fetch_one=True)
+            org = DatabaseConnection.execute_query(get_org_query, (prefixed_org_name,), fetch_one=True)
             
             # 8. Create user in database
             insert_user_query = """
             INSERT INTO user (
-                id, email, name, org_id, status, roles
-            ) VALUES (%s, %s, %s, %s, %s, %s)
+                id, email, name, org_id, roles
+            ) VALUES (%s, %s, %s, %s, %s)
             """
-            
-            # Insert user
             DatabaseConnection.execute_query(
                 insert_user_query, 
                 (
-                    auth0_user_id, email, name, org["id"], "ACTIVE", json.dumps({})
+                    auth0_user_id, user_email, user_name, org["id"], '{}'
                 )
             )
             
@@ -191,13 +176,13 @@ class SignupView(APIView):
             # 10. Return the created user
             user_data = {
                 "id": auth0_user_id,
-                "email": email,
-                "name": name,
+                "email": user_email,
+                "name": user_name,
                 "status": "ACTIVE",
                 "organization": {
-                    "name": org_name,
+                    "name": prefixed_org_name,
                     "stripe_customer_id": stripe_customer.id,
-                    "admin_email": email
+                    "admin_email": user_email
                 }
             }
             
