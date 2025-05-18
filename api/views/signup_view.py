@@ -104,37 +104,31 @@ class SignupView(APIView):
             
             # Create AWS account
             auth0_id_stripped = auth0_user_id.replace('|', '')
-            aws_account_email = f"customer+${auth0_id_stripped}@adviser.sh"
+            aws_account_email = f"customer+{auth0_id_stripped}@adviser.sh"
             aws_role_name = "OrganizationAccountAccessRole"
-            try:
-                aws_result = aws_account_manager.create_account(
-                    email=aws_account_email,
-                    account_name=prefixed_org_name,
-                    role_name=aws_role_name
-                )
-                aws_account_id = aws_result["account_id"]
-                aws_account_req_id = aws_result["aws_account_req_id"]
-                logger.info(f"Created AWS account: {aws_account_id}")
-            except Exception as e:
-                logger.error(f"Error creating AWS account: {str(e)}")
-                raise
+            
+            aws_result = aws_account_manager.create_account(
+                email=aws_account_email,
+                account_name=prefixed_org_name,
+                role_name=aws_role_name
+            )
+            aws_account_id = aws_result["account_id"]
+            aws_account_req_id = aws_result["aws_account_req_id"]
+            logger.info(f"Created AWS account: {aws_account_id}")
             
             # Create Azure subscription and resource group
-            try:
-                azure_result = azure_subscription_manager.create_subscription(
-                    organization_name=prefixed_org_name,
-                    email=user_email
-                )
-                azure_subscription_id = azure_result["subscription_id"]
-                logger.info(f"Created Azure subscription: {azure_subscription_id}")
-            except Exception as e:
-                logger.error(f"Error creating Azure subscription: {str(e)}")
-                raise
+            azure_result = azure_subscription_manager.create_subscription(
+                organization_name=prefixed_org_name,
+                email=user_email
+            )
+            azure_subscription_id = azure_result["subscription_id"]
+            logger.info(f"Created Azure subscription: {azure_subscription_id}")
             
             # 7. Create organization in database
             insert_org_query = """
             INSERT INTO organization (
-                name, admin_email, stripe_customer_id, aws_account_id, aws_account_req_id,
+                name, admin_email, stripe_customer_id, 
+                aws_account_id, aws_account_req_id,
                 azure_subscription_id
             ) VALUES (%s, %s, %s, %s, %s, %s)
             """

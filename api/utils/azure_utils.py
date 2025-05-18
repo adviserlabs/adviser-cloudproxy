@@ -111,24 +111,15 @@ class AzureSubscriptionManager:
             
             logger.info(f"Successfully created Azure subscription {subscription_id} for {organization_name}")
             
+            # Return both subscription_id and resource_group for future use
             return {
                 "subscription_id": subscription_id,
-                "resource_group": resource_group_name
+                "resource_group": resource_group_name  # Keep this for future use by other components
             }
             
         except Exception as e:
             logger.error(f"Error creating Azure subscription: {str(e)}")
-            # For development, return dummy values if Azure creation fails
-            # In production, you would want to fail and retry or handle differently
-            if settings.DEBUG:
-                import secrets
-                logger.warning("DEBUG mode: Returning dummy Azure subscription values")
-                return {
-                    "subscription_id": f"dummy-sub-{secrets.token_hex(6)}",
-                    "resource_group": f"dummy-rg-{secrets.token_hex(6)}"
-                }
-            else:
-                raise
+            raise
 
 # Singleton instance
 azure_subscription_manager = AzureSubscriptionManager()

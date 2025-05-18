@@ -1,4 +1,5 @@
 import os
+import secrets
 import boto3
 from botocore.exceptions import ClientError
 from django.conf import settings
@@ -55,7 +56,8 @@ class AWSAccountManager:
             return {
                 "account_id": account_id,
                 "email": email,
-                "role_name": role_name
+                "role_name": role_name,
+                "aws_account_req_id": create_account_request_id  # Include the request ID in the response
             }
             
         except ClientError as e:
