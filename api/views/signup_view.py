@@ -48,8 +48,16 @@ class SignupView(APIView):
         user_password = serializer.validated_data.get('password')
         user_organization_name = serializer.validated_data.get('organization')
 
-        # TODO: if this is environment=staging, then make prefix "stage-"
-        org_prefix = "cust-"
+        # Set prefix based on environment
+        adviser_env = os.environ.get("ADVISER_ENV", "").lower()
+        if adviser_env in ["development", "dev"]:
+            org_prefix = "dev-"
+        if adviser_env in ["staging", "stage"]:
+            org_prefix = "stg-"
+        elif adviser_env in ["production", "prod"]:
+            org_prefix = "prd-"
+        else:
+            org_prefix = "unk-"
         
         # Create org_name with prefix if not already there
         if not user_organization_name.startswith(org_prefix):

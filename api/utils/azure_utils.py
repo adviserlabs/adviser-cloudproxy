@@ -1,10 +1,13 @@
 import os
 import secrets
 import time
-from azure.identity import ClientSecretCredential
+import uuid
+import requests
+from azure.identity import ClientSecretCredential, DefaultAzureCredential
 from azure.mgmt.subscription import SubscriptionClient
 from azure.mgmt.resource import ResourceManagementClient
 from azure.mgmt.billing import BillingManagementClient
+from azure.mgmt.authorization import AuthorizationManagementClient
 from django.conf import settings
 from ..utils.logger import LoggerSingleton
 
@@ -218,6 +221,260 @@ class AzureSubscriptionManager:
             
         except Exception as e:
             logger.error(f"Error creating Azure subscription: {str(e)}")
+            raise
+
+    def create_azure_application(self, org_name, subscription_id):
+        """
+        Create an Azure application
+        
+        Args:
+            org_name: Organization name
+            subscription_id: Azure subscription ID
+            
+        Returns:
+            dict: Azure application details or mock details if Azure is disabled
+        """
+        # Check if Azure is disabled
+        is_azure_enabled = os.environ.get("ENABLE_AZURE", "True").lower() == "true"
+        if not is_azure_enabled:
+            logger.info("Azure is disabled. Returning mock application details")
+            mock_app_id = f"mock-app-{uuid.uuid4()}"
+            mock_principal_id = f"mock-principal-{uuid.uuid4()}"
+            mock_secret = f"mock-secret-{uuid.uuid4()}"
+            mock_role_id = f"mock-role-{uuid.uuid4()}"
+            
+            return {
+                "azure_application_id": mock_app_id,
+                "azure_service_principal_id": mock_principal_id,
+                "azure_client_secret": mock_secret,
+                "azure_role_assignment_id": mock_role_id
+            }
+        
+        if not subscription_id:
+            raise Exception("Azure subscription ID not found")
+        
+        try:
+            # Initialize credential
+            credential = ClientSecretCredential(
+                os.environ.get("AZURE_TENANT_ID"),
+                os.environ.get("AZURE_CLIENT_ID"),
+                os.environ.get("AZURE_CLIENT_SECRET")
+            )
+            
+            # Check if subscription is enabled
+            subscription_client = SubscriptionClient(credential)
+            subscription_details = subscription_client.subscriptions.get(subscription_id)
+            if not subscription_details or subscription_details.state != "Enabled":
+                raise Exception("Subscription is not enabled yet. Please try again later")
+            
+            # Get token for Microsoft Graph API
+            token = credential.get_token("https://graph.microsoft.com/.default")
+            logger.info(f"Got token for Graph API: {token.token[:10]}...")
+            
+            # Create an Application
+            headers = {
+                "Authorization": f"Bearer {token.token}",
+                "Content-Type": "application/json"
+            }
+            
+            # Create Application
+            create_app_url = "https://graph.microsoft.com/beta/applications"
+            create_app_data = {
+                "displayName": f"application-{org_name}"
+            }
+            
+            create_app_response = requests.post(
+                create_app_url,
+                json=create_app_data,
+                headers=headers
+            )
+            
+            if create_app_response.status_code != 201:
+                logger.error(f"Failed to create application: {create_app_response.status_code} - {create_app_response.text}")
+                raise Exception("Failed to create Azure application")
+                
+            create_app_data = create_app_response.json()
+            logger.info(f"Created application: {create_app_data}")
+            
+            # Create a Service Principal for the Application
+            create_sp_url = "https://graph.microsoft.com/beta/servicePrincipals"
+            create_sp_data = {
+                "appId": create_app_data["appId"]
+            }
+            
+            create_sp_response = requests.post(
+                create_sp_url,
+                json=create_sp_data,
+                headers=headers
+            )
+            
+            if create_sp_response.status_code != 201:
+                logger.error(f"Failed to create service principal: {create_sp_response.status_code} - {create_sp_response.text}")
+                raise Exception("Failed to create Azure service principal")
+                
+            create_sp_data = create_sp_response.json()
+            logger.info(f"Created service principal: {create_sp_data}")
+            
+            # Add a Client Secret to the Application
+            add_password_url = f"https://graph.microsoft.com/beta/applications/{create_app_data['id']}/addPassword"
+            add_password_data = {
+                "displayName": f"password-{org_name}"
+            }
+            
+            add_password_response = requests.post(
+                add_password_url,
+                json=add_password_data,
+                headers=headers
+            )
+            
+            if add_password_response.status_code != 200:
+                logger.error(f"Failed to add password: {add_password_response.status_code} - {add_password_response.text}")
+                raise Exception("Failed to add password to Azure application")
+                
+            add_password_data = add_password_response.json()
+            logger.info(f"Added password: {add_password_data}")
+            
+            # Get service principal object ID and app ID
+            object_id = create_sp_data["id"]
+            app_id = create_app_data["appId"]
+            
+            # Role IDs for Owner and Storage Contributor
+            owner_role_id = "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+            storage_contributor_role_id = "ba92f5b4-2d11-453d-a403-e96b0029c9fe"
+            
+            # Use DefaultAzureCredential for role assignments
+            default_credential = DefaultAzureCredential()
+            
+            # Create Owner role assignment
+            owner_role_assignment = self.create_azure_role_assignment(
+                object_id,
+                subscription_id,
+                owner_role_id,
+                default_credential
+            )
+            
+            # Create Storage Contributor role assignment (ignore errors)
+            try:
+                self.create_azure_role_assignment(
+                    object_id,
+                    subscription_id,
+                    storage_contributor_role_id,
+                    default_credential
+                )
+            except Exception as e:
+                logger.error(f"Failed to create Storage Contributor role assignment: {str(e)}")
+                # Continue even if this fails
+            
+            return {
+                "azure_application_id": create_app_data["appId"],
+                "azure_service_principal_id": create_sp_data["id"],
+                "azure_client_secret": add_password_data["secretText"],
+                "azure_role_assignment_id": owner_role_assignment["name"]
+            }
+            
+        except Exception as e:
+            logger.error(f"Error creating Azure application: {str(e)}")
+            raise
+
+    def create_azure_role_assignment(self, object_id, subscription_id, role_id, credential):
+        """
+        Create an Azure role assignment
+        
+        Args:
+            object_id: Service principal object ID
+            subscription_id: Azure subscription ID
+            role_id: Role definition ID (e.g. Owner, Contributor)
+            credential: Azure credential object
+            
+        Returns:
+            dict: Role assignment details
+        """
+        # Check if Azure is disabled
+        is_azure_enabled = os.environ.get("ENABLE_AZURE", "True").lower() == "true"
+        if not is_azure_enabled:
+            logger.info("Azure is disabled. Returning mock role assignment")
+            return {
+                "name": f"mock-role-assignment-{uuid.uuid4()}",
+                "id": f"mock-id-{uuid.uuid4()}",
+                "type": "Microsoft.Authorization/roleAssignments"
+            }
+        
+        try:
+            # Define scope and parameters
+            scope = f"subscriptions/{subscription_id}"
+            role_assignment_name = str(uuid.uuid4())
+            parameters = {
+                "properties": {
+                    "principalId": object_id,
+                    "principalType": "ServicePrincipal",
+                    "roleDefinitionId": f"/subscriptions/{subscription_id}/providers/Microsoft.Authorization/roleDefinitions/{role_id}"
+                }
+            }
+            
+            # Create authorization client
+            auth_client = AuthorizationManagementClient(credential, subscription_id)
+            
+            # Create role assignment
+            role_assignment_result = auth_client.role_assignments.create(
+                scope=scope,
+                role_assignment_name=role_assignment_name,
+                parameters=parameters
+            )
+            
+            logger.info(f"Role assignment result: {role_assignment_result}")
+            
+            # Convert response to dictionary for consistent return format
+            return {
+                "name": role_assignment_result.name,
+                "id": role_assignment_result.id,
+                "type": role_assignment_result.type
+            }
+            
+        except Exception as e:
+            logger.error(f"Error creating Azure role assignment: {str(e)}")
+            raise Exception(f"Failed to create role assignment: {str(e)}")
+
+    def register_subscription_with_resource(self, subscription_id, namespace):
+        """
+        Register an Azure subscription with a resource provider
+        
+        Args:
+            subscription_id: Azure subscription ID
+            namespace: Resource provider namespace (e.g. Microsoft.Storage)
+            
+        Returns:
+            None
+        """
+        # Check if Azure is disabled
+        is_azure_enabled = os.environ.get("ENABLE_AZURE", "True").lower() == "true"
+        if not is_azure_enabled:
+            logger.info("Azure is disabled. Not registering subscription")
+            return
+        
+        try:
+            # Get token for Azure Management API
+            token = self.credential.get_token("https://management.azure.com/.default")
+            
+            # Set up headers
+            headers = {
+                "Authorization": f"Bearer {token.token}",
+                "Content-Type": "application/json"
+            }
+            
+            # Register subscription with resource provider
+            registration_url = f"https://management.azure.com/subscriptions/{subscription_id}/providers/{namespace}/register?api-version=2021-04-01"
+            
+            response = requests.post(registration_url, json={}, headers=headers)
+            
+            if response.status_code not in [200, 201, 202]:
+                logger.error(f"Failed to register subscription with resource provider: {response.status_code} - {response.text}")
+                raise Exception(f"Failed to register subscription with {namespace}")
+                
+            registration_data = response.json()
+            logger.info(f"Registration response: {registration_data}")
+            
+        except Exception as e:
+            logger.error(f"Error registering subscription with resource provider: {str(e)}")
             raise
 
 # Singleton instance

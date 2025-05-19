@@ -49,7 +49,14 @@ class JWTAuthentication(authentication.BaseAuthentication):
         current_path = request.path
         
         # Check for login, token, signup, and API docs endpoints by path components
-        if '/login/' in current_path or '/refresh-token/' in current_path or '/revoke-refresh-token/' in current_path or '/signup/' in current_path or current_path == '/health/' or '/api/schema/' in current_path or '/api/docs/' in current_path or '/api/redoc/' in current_path:
+        if '/login/' in current_path \
+                or '/refresh-token/' in current_path \
+                or '/revoke-refresh-token/' in current_path \
+                or '/signup/' in current_path \
+                or current_path == '/health/' \
+                or '/api/schema/' in current_path \
+                or '/api/docs/' in current_path \
+                or '/api/redoc/' in current_path:
             logger.debug(f"Bypassing authentication for exempt path (component match): {current_path}")
             return None
             
@@ -65,12 +72,15 @@ class JWTAuthentication(authentication.BaseAuthentication):
         if not auth:
             logger.warning(f"No Authorization header found for {request.path}")
             raise exceptions.AuthenticationFailed('Authentication credentials were not provided')
-        
-        parts = auth.split()
 
-        if len(parts) == 2:
-            token = parts[1]
-        else:
+        try:
+            parts = auth.split()
+            if len(parts) == 2:
+                token = parts[1]
+            else:
+                raise exceptions.AuthenticationFailed('Authorization malformed')
+        except:
+            logger.debug(f"Could not split auth={auth}")
             raise exceptions.AuthenticationFailed('Authorization malformed')
 
         try:
@@ -80,8 +90,9 @@ class JWTAuthentication(authentication.BaseAuthentication):
             user = JWTUser(payload)
             # Create a token object with both token and payload (this is now `request.auth`)
             auth_token = JWTToken(raw_token, payload)
-            return (user, auth_token)  # Return user and token object
 
+            logger.debug(f"Returning user/auth_token")
+            return (user, auth_token)  # Return user and token object
         except Exception as e:
             logger.error(f"Authentication failure for {request.path}: {str(e)}")
             logger.error(f"Headers: {dict(request.headers)}")
@@ -147,8 +158,11 @@ class JWTAuthentication(authentication.BaseAuthentication):
                 unverified_payload = jwt.get_unverified_claims(token)
                 token_audience = unverified_payload.get('aud')
                 token_issuer = unverified_payload.get('iss')
-                #logger.debug(f"Token audience: {token_audience}")
-                #logger.debug(f"Token issuer: {token_issuer}")
+                logger.debug(f"Token audience: {token_audience}")
+                logger.debug(f"Token issuer: {token_issuer}")
+                logger.debug(f"Token expiration: {unverified_payload.get('exp')}")
+                logger.debug(f"Token issued at: {unverified_payload.get('iat')}")
+                logger.debug(f"Token subject: {unverified_payload.get('sub')}")
             except Exception as e:
                 logger.error(f"Failed to get unverified claims: {str(e)}")
                 raise exceptions.AuthenticationFailed(f'Failed to parse token claims: {str(e)}')

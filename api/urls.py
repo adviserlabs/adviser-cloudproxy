@@ -17,6 +17,7 @@ from .views.invite_view import InviteView
 from .views.payment_view import OrganizationPaymentMethodView
 from .views.job_view import UserJobsView, UserJobDetailView
 from .views.signup_view import SignupView
+from .utils.check_activated_account import check_activated_account
 
 urlpatterns = [
     # Original endpoints
@@ -32,37 +33,37 @@ urlpatterns = [
     path('v1/refresh-token/', RefreshTokenView.as_view()),
     path('v1/revoke-refresh-token/', RevokeRefreshTokenView.as_view()),
     
-    # Cluster endpoints - must be defined before the 'users/<str:user_id>' catch-all route
-    path('v1/users/clusters/', UserClustersListView.as_view()),
-    path('v1/users/clusters/<int:cluster_id>/', UserClusterView.as_view()),
-    path('v1/users/cluster/allocate/', ClusterAllocateView.as_view()),
+    # Cluster endpoints with account activation check - must be defined before the 'users/<str:user_id>' catch-all route
+    path('v1/users/clusters/', check_activated_account(UserClustersListView.as_view())),
+    path('v1/users/clusters/<int:cluster_id>/', check_activated_account(UserClusterView.as_view())),
+    path('v1/users/cluster/allocate/', check_activated_account(ClusterAllocateView.as_view())),
     
-    # Job endpoints
-    path('v1/users/jobs/', UserJobsView.as_view()),
-    path('v1/users/jobs/<int:job_id>/', UserJobDetailView.as_view()),
+    # Job endpoints with account activation check
+    path('v1/users/jobs/', check_activated_account(UserJobsView.as_view())),
+    path('v1/users/jobs/<int:job_id>/', check_activated_account(UserJobDetailView.as_view())),
     
     # User profile endpoints
     path('v1/user/profile/', UserProfileView.as_view()),
     path('v1/users/', GetUsersView.as_view()),
     path('v1/users/<str:user_id>/', UserProfileByIdView.as_view()),  # This catch-all route must come last
     
-    # New endpoints to replace BACKEND_URL API calls
-    path('v1/access-key/', AccessKeyView.as_view()),
-    path('v1/get-azure-credential/', AzureCredentialView.as_view()),
-    path('v1/clusters/', ClusterView.as_view()),
-    path('v1/clusters/<int:cluster_id>/status/', ClusterStatusView.as_view()),
-    path('v1/clusters/org/', OrgClustersView.as_view()),
-    path('v1/clusters/org/<str:user_id>/', OrgUserClustersView.as_view()),
-    path('v1/jobs/', JobView.as_view()),
-    path('v1/jobs/<int:job_id>/status/', JobStatusView.as_view()),
-    path('v1/jobs/<int:job_id>/bucket/', JobBucketView.as_view()),
-    path('v1/jobs/<int:job_id>/azure-storage/', JobAzureStorageView.as_view()),
+    # New endpoints to replace BACKEND_URL API calls - with account activation check
+    path('v1/access-key/', check_activated_account(AccessKeyView.as_view())),
+    path('v1/get-azure-credential/', check_activated_account(AzureCredentialView.as_view())),
+    path('v1/clusters/', check_activated_account(ClusterView.as_view())),
+    path('v1/clusters/<int:cluster_id>/status/', check_activated_account(ClusterStatusView.as_view())),
+    path('v1/clusters/org/', check_activated_account(OrgClustersView.as_view())),
+    path('v1/clusters/org/<str:user_id>/', check_activated_account(OrgUserClustersView.as_view())),
+    path('v1/jobs/', check_activated_account(JobView.as_view())),
+    path('v1/jobs/<int:job_id>/status/', check_activated_account(JobStatusView.as_view())),
+    path('v1/jobs/<int:job_id>/bucket/', check_activated_account(JobBucketView.as_view())),
+    path('v1/jobs/<int:job_id>/azure-storage/', check_activated_account(JobAzureStorageView.as_view())),
     
-    # User invite endpoint
-    path('v1/invite/', InviteView.as_view()),
+    # User invite endpoint with account activation check
+    path('v1/invite/', check_activated_account(InviteView.as_view())),
     
-    # Payment endpoints
-    path('v1/payment/org/', OrganizationPaymentMethodView.as_view()),
+    # Payment endpoints with account activation check
+    path('v1/payment/org/', check_activated_account(OrganizationPaymentMethodView.as_view())),
     
     # Signup endpoint
     path('v1/signup/', SignupView.as_view()),

@@ -72,83 +72,98 @@ class LoginView(APIView):
         email = serializer.validated_data.get('email')
         password = serializer.validated_data.get('password')
         
-        logger.debug(f"login user={email}")
+        logger.debug(f"Login initiated user={email}, password received")
         
-        # In a real implementation, this would check against a database
-        # For now, we'll mock finding a user
-        # Mock user fetching from database - in a real implementation, this would check database
         try:
-            # This would be a database lookup in a real implementation
-            # user = await prisma.user.findUnique...
-            # Instead, we'll directly try auth0 authentication
+            # Query the database to find user with the provided email
+            from sqlalchemy import text
+            from ..services.database import get_db
             
+            db = next(get_db())
+            query = text("""
+                SELECT 
+                    u.id, 
+                    u.email, 
+                    u.name, 
+                    u.status,
+                    o.name as org_name, 
+                    o.stripe_customer_id 
+                FROM 
+                    user u
+                JOIN 
+                    organization o ON u.org_id = o.id
+                WHERE 
+                    u.email = :email
+            """)
+            
+            result = db.execute(query, {"email": email}).fetchone()
+            
+            if not result:
+                return Response({"error": "User not found in Adviser Database"}, status=status.HTTP_404_NOT_FOUND)
+            
+            db_user = {
+                "id": result.id,
+                "email": result.email,
+                "name": result.name,
+                "status": result.status,
+                "organization": {
+                    "name": result.org_name,
+                    "stripe_customer_id": result.stripe_customer_id
+                }
+            }
+            
+            if db_user["status"] != "ACTIVE":
+                return Response({f"error": "User is {db_user['status']} in Adviser Database"}, status=status.HTTP_403_FORBIDDEN)
+            
+            # Call Auth0 API to authenticate the user and get tokens
             response = requests.post(
                 f"{settings.AUTH0_ISSUER}/oauth/token",
                 json={
                     "grant_type": "password",
-                    "client_id": settings.AUTH0_CLIENT_ID,
-                    "client_secret": settings.AUTH0_CLIENT_SECRET,
+                    "client_id": settings.AUTH0_ADVISER_WEB_CLIENT_ID,
+                    "client_secret": settings.AUTH0_ADVISER_WEB_CLIENT_SECRET,
                     "username": email,
                     "password": password,
                     "audience": settings.AUTH0_AUDIENCE,
-                    "scope": "offline_access",
+                    "scope": "offline_access"
                 }
             )
             
-            if response.status_code == 404:
-                return Response({"error": "User not found"}, status=status.HTTP_404_NOT_FOUND)
-                
-            if response.status_code == 403:
-                return Response({"error": "User is not activated"}, status=status.HTTP_403_FORBIDDEN)
-                
-            if response.status_code >= 400:
-                logger.error(f"Auth0 authentication failed: {response.status_code} - {response.text}")
-                
-                # Get detailed error info from Auth0 response
-                error_data = {}
-                try:
-                    error_data = response.json()
-                except:
-                    error_data = {"text": response.text}
-                
-                if response.status_code == 401:
-                    return Response({
-                        "error": "Auth0 authentication failed", 
-                        "details": error_data
-                    }, status=status.HTTP_401_UNAUTHORIZED)
-                    
-                return Response({
-                    "error": "Auth0 request failed", 
-                    "status": response.status_code,
-                    "details": error_data
-                }, status=status.HTTP_400_BAD_REQUEST)
-                
+            logger.debug(f"Auth0 Response after login: {response.json()}")
+            
             auth_data = response.json()
-            
-            logger.info(f"Auth0 Response after login: {auth_data}")
-            
-            # In a real implementation, we would get user details from the database
-            # For now, we'll just create a mock user response
-            user = {
-                "id": email,  # This would normally be a user ID 
-                "email": email,
-                "name": email.split('@')[0],  # Just using part of email as name
-                "organization": {
-                    "name": "Default Organization"
-                }
-            }
             
             return Response({
                 "message": "Login successful",
                 "accessToken": auth_data.get("access_token"),
-                "tokenType": auth_data.get("token_type", "Bearer"),
+                "tokenType": auth_data.get("token_type"),
                 "refreshToken": auth_data.get("refresh_token"),
                 "expiresIn": auth_data.get("expires_in"),
-                "user": user
+                "user": db_user
             }, status=status.HTTP_200_OK)
             
         except requests.exceptions.RequestException as e:
-            logger.error(f"Login API call failed, server says: {str(e)}")
+            logger.error(f"Login API call Adviser>Auth0 failed, server says: {str(e)}")
+            
+            if hasattr(e, 'response'):
+                # Start at high-numbered error codes and move down
+                if e.response and e.response.status_code >= 500:
+                    return Response({"error": str(e)}, status=e.response.status_code)
+                if e.response and e.response.status_code == 400:
+                    return Response({"error": "Bad Request"}, status=status.HTTP_400_BAD_REQUEST)
+                if e.response and e.response.status_code == 401:
+                    return Response({"error": "Unauthorized"}, status=status.HTTP_401_UNAUTHORIZED)
+                if e.response and e.response.status_code == 403:
+                    return Response({"error": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
+                if e.response and e.response.status_code >= 400:
+                    return Response({"error": str(e)}, status=e.response.status_code)
+                if e.response and e.response.status_code >= 300:
+                    return Response({"error": str(e)}, status=e.response.status_code)
+            
+            return Response({"error": "Internal Server Error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            
+        except Exception as e:
+            logger.error(f"Unexpected error during login: {str(e)}")
             return Response({"error": "Internal Server Error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 class RefreshTokenView(APIView):

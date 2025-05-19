@@ -12,7 +12,7 @@ from ..utils.db_utils import DatabaseConnection
 
 logger = LoggerSingleton.get_logger()
 
-class UserOrganizationSerializer(serializers.Serializer):
+class ProfileUserOrganizationSerializer(serializers.Serializer):
     name = serializers.CharField()
     stripe_customer_id = serializers.CharField(required=False, allow_null=True)
     admin_email = serializers.EmailField(required=False, allow_null=True)
@@ -21,7 +21,7 @@ class UserProfileSerializer(serializers.Serializer):
     id = serializers.CharField()
     email = serializers.EmailField()
     name = serializers.CharField()
-    organization = UserOrganizationSerializer()
+    organization = ProfileUserOrganizationSerializer()
     status = serializers.CharField(required=False, allow_null=True)
 
 class UserProfileView(APIView):

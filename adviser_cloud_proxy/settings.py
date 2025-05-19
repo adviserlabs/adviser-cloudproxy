@@ -115,12 +115,15 @@ CORS_ALLOW_HEADERS = [
 
 ROOT_URLCONF = "adviser_cloud_proxy.urls"
 
+# Auth0 related variables
 AUTH0_ISSUER = os.getenv("ISSUER_BASE_URL")
 AUTH0_AUDIENCE = os.getenv("AUDIENCE")
 AUTH0_CLIENT_ID = os.getenv("AUTH0_ADVISER_WEB_CLIENT_ID")
 AUTH0_CLIENT_SECRET = os.getenv("AUTH0_ADVISER_WEB_CLIENT_SECRET")
 AUTH0_MANAGEMENT_CLIENT_ID = os.getenv("AUTH0_MANAGEMENT_CLIENT_ID")
 AUTH0_MANAGEMENT_CLIENT_SECRET = os.getenv("AUTH0_MANAGEMENT_CLIENT_SECRET")
+AUTH0_ADVISER_WEB_CLIENT_ID = os.getenv("AUTH0_ADVISER_WEB_CLIENT_ID")
+AUTH0_ADVISER_WEB_CLIENT_SECRET = os.getenv("AUTH0_ADVISER_WEB_CLIENT_SECRET")
 
 # Stripe settings
 STRIPE_SECRET_KEY = os.getenv("STRIPE_SECRET_KEY")
@@ -131,6 +134,8 @@ AZURE_TENANT_ID = os.getenv("AZURE_TENANT_ID")
 AZURE_CLIENT_ID = os.getenv("AZURE_CLIENT_ID")
 AZURE_CLIENT_SECRET = os.getenv("AZURE_CLIENT_SECRET")
 AZURE_SUBSCRIPTION_ID = os.getenv("AZURE_SUBSCRIPTION_ID")
+
+AWS_ORGANIZATION_ACCESS_ROLE = "OrganizationAccountAccessRole"
 
 TEMPLATES = [
     {
@@ -162,6 +167,7 @@ DATABASES = {
 }
 
 # Database URL for external access (used in custom db_utils)
+# the password is not a prod password
 DATABASE_URL = os.environ.get('DATABASE_URL', "mysql://admin:***REMOVED***@adviser-stage-backend-db.cnqc0gcu6ssu.us-west-2.rds.amazonaws.com:3306/adviser")
 
 
