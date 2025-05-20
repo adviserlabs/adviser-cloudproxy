@@ -1,129 +1,103 @@
+# This is an auto-generated Django model module.
+# You'll have to do the following manually to clean this up:
+#   * Rearrange models' order
+#   * Make sure each model has one field with primary_key=True
+#   * Make sure each ForeignKey and OneToOneField has `on_delete` set to the desired behavior
+#   * Remove `managed = False` lines if you wish to allow Django to create, modify, and delete the table
+# Feel free to rename the models, but don't rename db_table values or field names.
 from django.db import models
-from django.utils import timezone
 
-class Organization(models.Model):
-    """Organization model for grouping users"""
-    name = models.CharField(max_length=255)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
 
-    def __str__(self):
-        return self.name
+class PrismaMigrations(models.Model):
+    id = models.CharField(primary_key=True, max_length=36)
+    checksum = models.CharField(max_length=64)
+    finished_at = models.DateTimeField(blank=True, null=True)
+    migration_name = models.CharField(max_length=255)
+    logs = models.TextField(blank=True, null=True)
+    rolled_back_at = models.DateTimeField(blank=True, null=True)
+    started_at = models.DateTimeField()
+    applied_steps_count = models.PositiveIntegerField()
 
-class User(models.Model):
-    """User model for authentication and authorization"""
-    id = models.CharField(max_length=255, primary_key=True)  # Auth0 user ID
-    email = models.EmailField(unique=True)
-    name = models.CharField(max_length=255, null=True, blank=True)
-    org = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name='users')
-    is_admin = models.BooleanField(default=False)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        managed = False
+        db_table = '_prisma_migrations'
 
-    def __str__(self):
-        return self.email
+
+class Account(models.Model):
+    name = models.CharField(max_length=256, blank=True, null=True)
+    org = models.ForeignKey('Organization', models.DO_NOTHING)
+
+    class Meta:
+        managed = False
+        db_table = 'account'
+
 
 class Cluster(models.Model):
-    """Cluster model for cloud computing resources"""
-    STATUS_CHOICES = [
-        ('PENDING', 'Pending'),
-        ('CREATING', 'Creating'),
-        ('READY', 'Ready'),
-        ('INUSE', 'In Use'),
-        ('ERROR', 'Error'),
-        ('DELETED', 'Deleted'),
-    ]
-    
-    name = models.CharField(max_length=255)
-    cloud = models.CharField(max_length=50)  # aws, azure, gcp
-    org = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name='clusters')
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
-    work_dir = models.CharField(max_length=255)
-    setup = models.TextField(null=True, blank=True)
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='clusters')
-    instance_type = models.CharField(max_length=50)
-    region = models.CharField(max_length=50)
-    instance_count = models.IntegerField(default=1)
-    created_at = models.DateTimeField(auto_now_add=True)
-    deleted_at = models.DateTimeField(null=True, blank=True)
+    name = models.CharField(max_length=256)
+    cloud = models.CharField(max_length=191)
+    setup = models.CharField(max_length=191, blank=True, null=True)
+    status = models.CharField(max_length=7)
+    org_id = models.IntegerField()
+    work_dir = models.CharField(max_length=191)
+    instance_type = models.CharField(max_length=256)
+    region = models.CharField(max_length=256)
+    user_id = models.CharField(max_length=191)
+    created_at = models.DateTimeField()
+    deleted_at = models.DateTimeField(blank=True, null=True)
+    instance_count = models.IntegerField()
 
-    def __str__(self):
-        return self.name
+    class Meta:
+        managed = False
+        db_table = 'cluster'
+
 
 class Job(models.Model):
-    """Job model for running tasks on clusters"""
-    STATUS_CHOICES = [
-        ('PENDING', 'Pending'),
-        ('RUNNING', 'Running'),
-        ('COMPLETED', 'Completed'),
-        ('FAILED', 'Failed'),
-        ('CANCELED', 'Canceled'),
-    ]
-    
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='jobs')
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
-    work_dir = models.CharField(max_length=255)
-    run = models.TextField()
-    setup = models.TextField(null=True, blank=True)
-    mount = models.TextField(null=True, blank=True)
-    cloud = models.CharField(max_length=50, default='aws')
-    created_at = models.DateTimeField(auto_now_add=True)
-    azure_storage_account = models.CharField(max_length=255, null=True, blank=True)
-    azure_storage_resource_group = models.CharField(max_length=255, null=True, blank=True)
-    cluster = models.ForeignKey(Cluster, on_delete=models.CASCADE, related_name='jobs')
-    bucket_name = models.CharField(max_length=255, null=True, blank=True)
+    user = models.ForeignKey('User', models.DO_NOTHING)
+    status = models.CharField(max_length=9)
+    work_dir = models.CharField(max_length=191)
+    run = models.CharField(max_length=191)
+    setup = models.CharField(max_length=191, blank=True, null=True)
+    mount = models.CharField(max_length=191, blank=True, null=True)
+    created_at = models.DateTimeField()
+    cloud = models.CharField(max_length=191)
+    azure_storage_account = models.CharField(max_length=191, blank=True, null=True)
+    azure_storage_resource_group = models.CharField(max_length=191, blank=True, null=True)
+    cluster = models.ForeignKey(Cluster, models.DO_NOTHING)
+    bucket_name = models.CharField(max_length=191, blank=True, null=True)
 
-    def __str__(self):
-        return f"Job {self.id} - {self.status}"
+    class Meta:
+        managed = False
+        db_table = 'job'
 
-class AdviserRun(models.Model):
-    """Model for adviser run logs"""
-    STATUS_CHOICES = [
-        ('RUNNING', 'Running'),
-        ('COMPLETED', 'Completed'),
-        ('FAILED', 'Failed'),
-    ]
-    
-    job = models.ForeignKey(Job, on_delete=models.CASCADE, related_name='adviser_runs')
-    run_id = models.CharField(max_length=255, unique=True)
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='RUNNING')
-    start_time = models.DateTimeField(default=timezone.now)
-    end_time = models.DateTimeField(null=True, blank=True)
-    output_path = models.CharField(max_length=255, null=True, blank=True)
-    error_message = models.TextField(null=True, blank=True)
 
-    def __str__(self):
-        return f"Run {self.run_id}"
+class Organization(models.Model):
+    name = models.CharField(unique=True, max_length=256)
+    status = models.CharField(max_length=8)
+    admin_email = models.CharField(unique=True, max_length=256)
+    aws_account_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
+    aws_account_req_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
+    stripe_customer_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
+    azure_application_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
+    azure_client_secret = models.CharField(unique=True, max_length=256, blank=True, null=True)
+    azure_role_assignment_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
+    azure_service_principal_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
+    azure_subscription_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
+    azure_subscription_req_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
 
-class AzureCredential(models.Model):
-    """Azure credentials model"""
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='azure_credentials')
-    tenant_id = models.CharField(max_length=255)
-    client_id = models.CharField(max_length=255)
-    client_secret = models.CharField(max_length=255)
-    subscription_id = models.CharField(max_length=255)
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+    class Meta:
+        managed = False
+        db_table = 'organization'
 
-    def __str__(self):
-        return f"Azure Credential for {self.user.email}"
 
-class Invite(models.Model):
-    """Invite model for organization invitations"""
-    STATUS_CHOICES = [
-        ('PENDING', 'Pending'),
-        ('ACCEPTED', 'Accepted'),
-        ('REJECTED', 'Rejected'),
-        ('EXPIRED', 'Expired'),
-    ]
-    
-    email = models.EmailField()
-    name = models.CharField(max_length=255)
-    org = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name='invites')
-    inviter = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sent_invites')
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
+class User(models.Model):
+    id = models.CharField(primary_key=True, max_length=256)
+    email = models.CharField(unique=True, max_length=256)
+    roles = models.JSONField()
+    org = models.ForeignKey(Organization, models.DO_NOTHING)
+    name = models.CharField(max_length=256)
+    status = models.CharField(max_length=8)
+    aws_user_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
 
-    def __str__(self):
-        return f"Invite for {self.email} to {self.org.name}"
+    class Meta:
+        managed = False
+        db_table = 'user'

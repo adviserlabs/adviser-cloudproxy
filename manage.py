@@ -3,6 +3,8 @@
 import os
 import sys
 import dotenv
+import pymysql
+pymysql.install_as_MySQLdb()
 
 
 def main():
