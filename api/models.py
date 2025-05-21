@@ -28,7 +28,7 @@ class Account(models.Model):
     org = models.ForeignKey('Organization', models.DO_NOTHING)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = 'account'
 
 
@@ -47,7 +47,7 @@ class Cluster(models.Model):
     instance_count = models.IntegerField()
 
     class Meta:
-        managed = False
+        managed = True
         db_table = 'cluster'
 
 
@@ -66,7 +66,7 @@ class Job(models.Model):
     bucket_name = models.CharField(max_length=191, blank=True, null=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = 'job'
 
 
@@ -85,7 +85,7 @@ class Organization(models.Model):
     azure_subscription_req_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = 'organization'
 
 
@@ -99,5 +99,5 @@ class User(models.Model):
     aws_user_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
 
     class Meta:
-        managed = False
+        managed = True
         db_table = 'user'
