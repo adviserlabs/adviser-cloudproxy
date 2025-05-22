@@ -3,6 +3,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
 from django.http import Http404
+from django.utils.decorators import method_decorator
 from ..services import job_service
 from ..serializers import (
     JobCreateRequestSerializer, JobCreateResponseSerializer,
@@ -13,6 +14,7 @@ from ..serializers import (
 )
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 from ..utils import get_user_id_from_request
+from ..middlewares.check_activated_user import check_activated_user
 
 class JobView(APIView):
     """
@@ -217,6 +219,7 @@ class UserJobsView(APIView):
         responses={200: JobSerializer(many=True)},
         description="Get all jobs for the authenticated user"
     )
+    @method_decorator(check_activated_user)
     def get(self, request):
         try:
             # Get user ID from request
