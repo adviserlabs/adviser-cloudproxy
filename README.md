@@ -45,28 +45,11 @@ venv directory!
 
 ### Migrations
 
-You may need to apply migrations before running for the first time. If you forget,
-the server will tell you:
+For first time running migrations
 
-```bash
-You have 18 unapplied migration(s). Your project may not work properly until
-you apply the migrations for app(s): admin, auth, contenttypes, sessions. Run
-'python manage.py migrate' to apply them.
-
-Quit the server with CONTROL-C.
-
-^C(venv) [ec2-user@ip-172-31-31-201 adviser-cloudproxy]$ python manage.py migrate
-https://adviser.sh
-Operations to perform:
-  Apply all migrations: admin, auth, contenttypes, sessions
-Running migrations:
-  Applying contenttypes.0001_initial... OK
-  Applying auth.0001_initial... OK
-...
-  Applying auth.0011_update_proxy_permissions... OK
-  Applying auth.0012_alter_user_first_name_max_length... OK
-  Applying sessions.0001_initial... OK
-```
+1. Run `python manage.py makemigrations api`
+1. Run `python manage.py migrate`
+1. If above didn't work and migrations folder only contains an initial migration, delete migrations folder and rerun the commands.
 
 For future migrations after modifying `api/models.py`:
 
