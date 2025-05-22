@@ -1,8 +1,12 @@
 import os
+import time
+import random
 from sqlalchemy import create_engine, text
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.exc import SQLAlchemyError, OperationalError, DisconnectionError, TimeoutError
 from ..utils.logger import LoggerSingleton
+from ..utils.db_utils import retry_with_backoff
 
 logger = LoggerSingleton.get_logger()
 
@@ -41,18 +45,40 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 Base = declarative_base()
 
+@retry_with_backoff(
+    max_retries=5,
+    max_backoff=15,
+    base_delay=0.1,
+    retryable_exceptions=(
+        SQLAlchemyError,
+        OperationalError,
+        DisconnectionError,
+        TimeoutError,
+        ConnectionError,
+    )
+)
+def _create_db_session():
+    """Create a new database session with retry logic"""
+    logger.debug("Creating new database session")
+    db = SessionLocal()
+    # Verify connection is active with a simple query
+    db.execute(text('SELECT 1'))
+    return db
+
 def get_db():
     """
-    Get a database session
+    Get a database session with retry logic for connection failures
     """
-    db = SessionLocal()
     try:
-        # Log that we're creating a new database session
-        logger.debug("Creating new database session")
+        db = _create_db_session()
         yield db
     except Exception as e:
         logger.error(f"Error with database session: {str(e)}")
         raise
     finally:
         logger.debug("Closing database session")
-        db.close()
+        try:
+            db.close()
+        except Exception as e:
+            logger.warning(f"Error while closing database session: {str(e)}")
+            # We don't raise here as this is in a finally block
