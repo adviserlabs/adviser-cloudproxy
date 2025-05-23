@@ -47,7 +47,6 @@ urlpatterns = [
     path('v1/users/', GetUsersView.as_view()),
     path('v1/users/<str:user_id>/', UserProfileByIdView.as_view()),  # This catch-all route must come last
     
-    # New endpoints to replace BACKEND_URL API calls - with account activation check
     path('v1/access-key/', check_activated_account(AccessKeyView.as_view())),
     path('v1/get-azure-credential/', check_activated_account(AzureCredentialView.as_view())),
     path('v1/clusters/', check_activated_account(ClusterView.as_view())),

@@ -10,17 +10,53 @@ thin client.
 Put this into your .env:
 
 ```
+# Auth0 config, API keys, secrets
+AUDIENCE=stage.adviser.sh
+ISSUER_BASE_URL=https://dev-le2qzrlppauyhn68.us.auth0.com
+AUTH0_MANAGEMENT_CLIENT_ID=SbZAEL5VPIaRHUSPphjRrCDI6dssYQ7T
+AUTH0_MANAGEMENT_CLIENT_SECRET=***REMOVED***
+AUTH0_ADVISER_WEB_CLIENT_ID=DERwNUVwlDh3j9lf2d2aEbHSyzM4KSd9
+AUTH0_ADVISER_WEB_CLIENT_SECRET=***REMOVED***
+AUTH0_DB_CONNECTION=Username-Password-Authentication
+AUTH0_BETA_USER_ROLE=***REMOVED***
+
+# Database - DATABASE_URL may be deprecated
+DATABASE_URL=mysql+pymysql://admin:***REMOVED***@adviser-stage-backend-db.cnqc0gcu6ssu.us-west-2.rds.amazonaws.com:3306/adviser
 MYSQL_USERNAME=admin
 MYSQL_PWD=***REMOVED***
 MYSQL_HOST=adviser-stage-backend-db.cnqc0gcu6ssu.us-west-2.rds.amazonaws.com
 MYSQL_DBNAME=adviser
-AUDIENCE=https://adviser.sh
-ISSUER_BASE_URL=https://adviserlabs.us.auth0.com/
-BACKEND_URL=http://localhost:3000
-MAX_WORKER_PROCESSES=4
-PRIVATE_IP=127.0.0.1
+
+# Stripe API keys
+STRIPE_PUBLISHABLE_KEY=***REMOVED***
+STRIPE_SECRET_KEY=***REMOVED***
+# What is this?
+STRIPE_CUSTOMER_API_KEY=***REMOVED***
+
+# AWS secrets - yes EAST for both prod/stage
+AWS_ACCESS_KEY_ID=***REMOVED***
+AWS_SECRET_ACCESS_KEY=***REMOVED***
+AWS_REGION=us-east-2
+
+# Azure secrets - can turn off Azure entirely with ENABLE_AZURE=False
+AZURE_CLIENT_ID=2a16989a-a38b-4637-96ca-96fddb14f73f
+AZURE_CLIENT_SECRET=***REMOVED***
+AZURE_TENANT_ID=a1114349-5a96-40ce-8ad6-2c44c7d2b78a
+AZURE_SUBSCRIPTION_ID=48cf3128-df3e-4543-b9c5-39aec028649b
+ENABLE_AZURE=True
+
+# the web GUI
+FRONTEND_URL=http://console.stage.adviser.sh
+
+# Django-related config
+ADVISER_ENV=stage
 LOG_LEVEL=DEBUG
+MAX_WORKER_PROCESSES=4
+PRIVATE_IP='*'
 SECRET_KEY=***REMOVED***
+
+# PHASE=BETA means no-one will ever have to pay on this environment
+PHASE=BETA
 ```
 
 ### Installation Steps
@@ -69,20 +105,57 @@ cd adviser-cloudproxy
 git pull    # ensure running latest code
 ```
 
-Add .env file
+Add .env file. This is chock full of secrets, so get the real thing from an authoritative person.
+But for reference, it looks a bit like this:
 
 ```
-MYSQL_USERNAME=admin
-MYSQL_PWD=prod-db-password-get-from-secrets
-MYSQL_HOST=prod-db-host-check-AWS
-MYSQL_DBNAME=adviser
+# Auth0 config, API keys, secrets
 AUDIENCE=https://adviser.sh
 ISSUER_BASE_URL=https://adviserlabs.us.auth0.com/
-BACKEND_URL=https://api.adviser.sh
-MAX_WORKER_PROCESSES=4
-PRIVATE_IP=
+AUTH0_MANAGEMENT_CLIENT_ID=...
+AUTH0_MANAGEMENT_CLIENT_SECRET=.....
+AUTH0_ADVISER_WEB_CLIENT_ID=...
+AUTH0_ADVISER_WEB_CLIENT_SECRET=...
+AUTH0_DB_CONNECTION=Username-Password-Authentication
+AUTH0_BETA_USER_ROLE=...
+
+# Database
+DATABASE_URL=mysql+pymysql://...prod-backend-db.cj4egkaaqbpz.us-east-2.rds.amazonaws.com:3306/adviser
+MYSQL_USERNAME=admin
+MYSQL_PWD=...
+MYSQL_HOST=adviser-prod-backend-db.cj4egkaaqbpz.us-east-2.rds.amazonaws.com
+MYSQL_DBNAME=adviser
+
+# Stripe API keys
+STRIPE_PUBLISHABLE_KEY=...
+STRIPE_SECRET_KEY=...
+# What is this?
+STRIPE_CUSTOMER_API_KEY=...
+
+# AWS secrets - yes EAST for both prod/stage
+AWS_ACCESS_KEY_ID=...
+AWS_SECRET_ACCESS_KEY=.........
+AWS_REGION=us-east-2
+
+# Azure secrets - can turn off Azure entirely with ENABLE_AZURE=False
+AZURE_CLIENT_ID=...-...-...-...-...
+AZURE_CLIENT_SECRET=....
+AZURE_TENANT_ID=a1114349-...-...-...-...
+AZURE_SUBSCRIPTION_ID=48cf3128-...-...-...-...
+ENABLE_AZURE=True
+
+# the web GUI
+FRONTEND_URL=https://console.prod.adviser.sh
+
+# Django-related config
+ADVISER_ENV=prod
 LOG_LEVEL=INFO
-SECRET_KEY=
+MAX_WORKER_PROCESSES=4
+PRIVATE_IP='*'
+SECRET_KEY=......
+
+# PHASE=BETA means no-one will ever have to pay on this cluster
+#PHASE=BETA
 ```
 
 Start server with logs into acp.log:
