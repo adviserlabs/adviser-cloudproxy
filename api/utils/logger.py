@@ -40,3 +40,30 @@ class LoggerSingleton:
         logger.addHandler(handler)
 
         return logger
+
+
+def filter_subprocess_output(line: str) -> bool:
+    """
+    Filter out unwanted warning messages from subprocess output that streams to clients.
+    Server logs will still contain all messages.
+    
+    Args:
+        line: A line of output from subprocess
+        
+    Returns:
+        True if the line should be kept in client stream, False if it should be filtered out
+    """
+    # List of substrings to filter out from client streams
+    filter_patterns = [
+        "networkx backend defined more than once: nx-loopback"
+    ]
+    
+    line_lower = line.lower().strip()
+    for pattern in filter_patterns:
+        if pattern.lower() in line_lower:
+            # Log the filtered line to server logs
+            logger = LoggerSingleton.get_logger()
+            logger.info(f"Skypilot stream line filtered from client: {line.strip()}")
+            return False
+    
+    return True

@@ -2,7 +2,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from api.serializers import AdviserRunSerializer
-from api.utils.logger import LoggerSingleton
+from api.utils.logger import LoggerSingleton, filter_subprocess_output
 from rest_framework import status
 from django.http import StreamingHttpResponse
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiExample
@@ -201,7 +201,8 @@ class AdviserRunView(APIView):
                     Thread(target=monitor_process, daemon=True).start()
 
                     for line in process.stdout:
-                        yield f"{line.strip()}\n"
+                        if filter_subprocess_output(line):
+                            yield f"{line.strip()}\n"
 
                 return StreamingHttpResponse(log_launch_worker_stream(), content_type='text/plain')
 
@@ -292,6 +293,7 @@ class AdviserRunView(APIView):
                 Thread(target=monitor_process, daemon=True).start()
 
                 for line in process.stdout:
-                    yield f"{line.strip()}\n"
+                    if filter_subprocess_output(line):
+                        yield f"{line.strip()}\n"
             return StreamingHttpResponse(log_exec_worker_stream(), content_type='text/plain')
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
