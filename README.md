@@ -21,39 +21,39 @@ AUTH0_DB_CONNECTION=Username-Password-Authentication
 AUTH0_BETA_USER_ROLE=***REMOVED***
 
 # Database - DATABASE_URL may be deprecated
-DATABASE_URL=mysql+pymysql://admin:***REMOVED***@adviser-stage-backend-db.cnqc0gcu6ssu.us-west-2.rds.amazonaws.com:3306/adviser
+DATABASE_URL=mysql+pymysql://admin:....@adviser-stage-backend-db.cnqc0gcu6ssu.us-west-2.rds.amazonaws.com:3306/adviser
 MYSQL_USERNAME=admin
-MYSQL_PWD=***REMOVED***
+MYSQL_PWD=...
 MYSQL_HOST=adviser-stage-backend-db.cnqc0gcu6ssu.us-west-2.rds.amazonaws.com
 MYSQL_DBNAME=adviser
 
 # Stripe API keys
-STRIPE_PUBLISHABLE_KEY=***REMOVED***
-STRIPE_SECRET_KEY=***REMOVED***
+STRIPE_PUBLISHABLE_KEY=...
+STRIPE_SECRET_KEY=...
 # What is this?
-STRIPE_CUSTOMER_API_KEY=***REMOVED***
+STRIPE_CUSTOMER_API_KEY=...
 
 # AWS secrets - yes EAST for both prod/stage
-AWS_ACCESS_KEY_ID=***REMOVED***
-AWS_SECRET_ACCESS_KEY=***REMOVED***
+AWS_ACCESS_KEY_ID=...
+AWS_SECRET_ACCESS_KEY=.........
 AWS_REGION=us-east-2
 
 # Azure secrets - can turn off Azure entirely with ENABLE_AZURE=False
-AZURE_CLIENT_ID=2a16989a-a38b-4637-96ca-96fddb14f73f
-AZURE_CLIENT_SECRET=***REMOVED***
-AZURE_TENANT_ID=a1114349-5a96-40ce-8ad6-2c44c7d2b78a
-AZURE_SUBSCRIPTION_ID=48cf3128-df3e-4543-b9c5-39aec028649b
+AZURE_CLIENT_ID=...-...-...-...-...
+AZURE_CLIENT_SECRET=....
+AZURE_TENANT_ID=a1114349-...-...-...-...
+AZURE_SUBSCRIPTION_ID=48cf3128-...-...-...-...
 ENABLE_AZURE=True
 
 # the web GUI
-FRONTEND_URL=http://console.stage.adviser.sh
+FRONTEND_URL=https://console.prod.adviser.sh
 
 # Django-related config
-ADVISER_ENV=stage
-LOG_LEVEL=DEBUG
+ADVISER_ENV=prod
+LOG_LEVEL=INFO
 MAX_WORKER_PROCESSES=4
 PRIVATE_IP='*'
-SECRET_KEY=***REMOVED***
+SECRET_KEY=......
 
 # PHASE=BETA means no-one will ever have to pay on this environment
 PHASE=BETA
