@@ -201,11 +201,11 @@ class SignupView(APIView):
         """Get Auth0 Management API token."""
         try:
             response = requests.post(
-                f"{settings.AUTH0_ISSUER}/oauth/token",
+                f"{settings.AUTH0_ISSUER.rstrip('/')}/oauth/token",
                 json={
                     "client_id": settings.AUTH0_MANAGEMENT_CLIENT_ID,
                     "client_secret": settings.AUTH0_MANAGEMENT_CLIENT_SECRET,
-                    "audience": f"{settings.AUTH0_ISSUER}/api/v2/",
+                    "audience": f"{settings.AUTH0_ISSUER.rstrip('/')}/api/v2/",
                     "grant_type": "client_credentials"
                 }
             )
@@ -225,7 +225,7 @@ class SignupView(APIView):
             token = self._get_auth0_management_token()
             
             response = requests.post(
-                f"{settings.AUTH0_ISSUER}/api/v2/users",
+                f"{settings.AUTH0_ISSUER.rstrip('/')}/api/v2/users",
                 headers={
                     "Content-Type": "application/json",
                     "Authorization": f"Bearer {token}"
@@ -274,7 +274,7 @@ class SignupView(APIView):
             token = self._get_auth0_management_token()
             
             response = requests.patch(
-                f"{settings.AUTH0_ISSUER}/api/v2/users/{user_id}",
+                f"{settings.AUTH0_ISSUER.rstrip('/')}/api/v2/users/{user_id}",
                 headers={
                     "Content-Type": "application/json",
                     "Authorization": f"Bearer {token}"
@@ -303,7 +303,7 @@ class SignupView(APIView):
             
             # First, get the role ID
             response = requests.get(
-                f"{settings.AUTH0_ISSUER}/api/v2/roles",
+                f"{settings.AUTH0_ISSUER.rstrip('/')}/api/v2/roles",
                 headers={
                     "Authorization": f"Bearer {token}"
                 },
@@ -325,7 +325,7 @@ class SignupView(APIView):
             
             # Assign the role to the user
             response = requests.post(
-                f"{settings.AUTH0_ISSUER}/api/v2/users/{user_id}/roles",
+                f"{settings.AUTH0_ISSUER.rstrip('/')}/api/v2/users/{user_id}/roles",
                 headers={
                     "Content-Type": "application/json",
                     "Authorization": f"Bearer {token}"

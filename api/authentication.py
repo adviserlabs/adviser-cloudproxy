@@ -149,7 +149,6 @@ class JWTAuthentication(authentication.BaseAuthentication):
             # Get expected audience and issuer from settings
             expected_audience = settings.AUTH0_AUDIENCE
 
-            # Strip any trailing slash from ISSUER_BASE_URL to match token's "iss"
             issuer = settings.AUTH0_ISSUER
             expected_issuer = issuer
             

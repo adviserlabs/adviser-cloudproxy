@@ -11,7 +11,7 @@ Put this into your .env:
 
 ```
 # Auth0 config, API keys, secrets
-AUDIENCE=stage.adviser.sh
+AUTH0_AUDIENCE=stage.adviser.sh
 ISSUER_BASE_URL=https://dev-le2qzrlppauyhn68.us.auth0.com
 AUTH0_MANAGEMENT_CLIENT_ID=SbZAEL5VPIaRHUSPphjRrCDI6dssYQ7T
 AUTH0_MANAGEMENT_CLIENT_SECRET=***REMOVED***
@@ -110,7 +110,7 @@ But for reference, it looks a bit like this:
 
 ```
 # Auth0 config, API keys, secrets
-AUDIENCE=https://adviser.sh
+AUTH0_AUDIENCE=https://adviser.sh
 ISSUER_BASE_URL=https://adviserlabs.us.auth0.com/
 AUTH0_MANAGEMENT_CLIENT_ID=...
 AUTH0_MANAGEMENT_CLIENT_SECRET=.....
