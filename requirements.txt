@@ -9,6 +9,7 @@ django-cors-headers>=4.0.0
 djangorestframework-jwt==1.0.1
 djangorestframework>=3.14.0
 drf-spectacular>=0.26.0
+gevent>=25
 gunicorn==21.2.0
 mysql-connector-python>=8.0.33
 pyjwt[crypto]==2.4.0
