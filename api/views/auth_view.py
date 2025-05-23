@@ -99,7 +99,7 @@ class LoginView(APIView):
             result = db.execute(query, {"email": email}).fetchone()
             
             if not result:
-                return Response({"error": "User not found in Adviser Database"}, status=status.HTTP_404_NOT_FOUND)
+                return Response({"error": "Not in Adviser Systems. Sign up first?"}, status=status.HTTP_404_NOT_FOUND)
             
             db_user = {
                 "id": result.id,
@@ -113,7 +113,7 @@ class LoginView(APIView):
             }
             
             if db_user["status"] != "ACTIVE":
-                return Response({f"error": "User is {db_user['status']} in Adviser Database"}, status=status.HTTP_403_FORBIDDEN)
+                return Response({"error": "Check email for Activation Code before logging in."}, status=status.HTTP_403_FORBIDDEN)
             
             # Call Auth0 API to authenticate the user and get tokens
             response = requests.post(
