@@ -12,6 +12,9 @@ from ..serializers import (
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse
 from typing import List
 from ..utils import get_user_id_from_request
+from ..middlewares.check_payment_info import check_payment_info
+from ..middlewares.check_activated_user import check_activated_user
+from django.utils.decorators import method_decorator
 
 from ..utils.logger import LoggerSingleton
 logger = LoggerSingleton.get_logger()
@@ -29,6 +32,8 @@ class ClusterView(APIView):
         responses={200: ClusterCreateResponseSerializer},
         description="Create a new cluster with the specified configuration"
     )
+    @method_decorator(check_activated_user)
+    @method_decorator(check_payment_info)
     def post(self, request):
         user_id = get_user_id_from_request(request)
         
@@ -95,6 +100,8 @@ class ClusterStatusView(APIView):
         ],
         description="Update the status of a cluster"
     )
+    @method_decorator(check_activated_user)
+    @method_decorator(check_payment_info)
     def patch(self, request, cluster_id):
         try:
             # Validate request data
@@ -140,6 +147,8 @@ class UserClusterView(APIView):
         ],
         description="Get information about a specific cluster"
     )
+    @method_decorator(check_activated_user)
+    @method_decorator(check_payment_info)
     def get(self, request, cluster_id):
         user_id = get_user_id_from_request(request)
         
@@ -185,6 +194,8 @@ class UserClustersListView(APIView):
         ],
         description="Get a list of all clusters for the authenticated user"
     )
+    @method_decorator(check_activated_user)
+    @method_decorator(check_payment_info)
     def get(self, request):
         user_id = get_user_id_from_request(request)
         include_deleted = request.query_params.get('include_deleted', 'false').lower() == 'true'
@@ -239,6 +250,8 @@ class OrgClustersView(APIView):
         ],
         description="Get a list of all clusters for the authenticated user's organization"
     )
+    @method_decorator(check_activated_user)
+    @method_decorator(check_payment_info)
     def get(self, request):
         user_id = get_user_id_from_request(request)
         include_deleted = request.query_params.get('include_deleted', 'false').lower() == 'true'
@@ -304,6 +317,8 @@ class OrgUserClustersView(APIView):
         ],
         description="Get a list of all clusters for a specific user within the organization"
     )
+    @method_decorator(check_activated_user)
+    @method_decorator(check_payment_info)
     def get(self, request, user_id):
         admin_user_id = get_user_id_from_request(request)
         include_deleted = request.query_params.get('include_deleted', 'false').lower() == 'true'
@@ -351,6 +366,8 @@ class ClusterAllocateView(APIView):
         },
         description="Allocate a READY cluster for the authenticated user"
     )
+    @method_decorator(check_activated_user)
+    @method_decorator(check_payment_info)
     def get(self, request):
         user_id = get_user_id_from_request(request)
         

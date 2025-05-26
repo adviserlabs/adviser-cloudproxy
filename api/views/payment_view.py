@@ -15,6 +15,8 @@ from ..serializers.payment_serializer import (
     PaymentMethodResponseSerializer,
     PaymentMethodListSerializer
 )
+from ..middlewares.check_activated_user import check_activated_user
+from django.utils.decorators import method_decorator
 
 logger = LoggerSingleton.get_logger()
 
@@ -31,6 +33,7 @@ class OrganizationPaymentMethodView(APIView):
             500: OpenApiResponse(description="Internal server error"),
         }
     )
+    @method_decorator(check_activated_user)
     def get(self, request):
         """Get all payment methods for the current organization."""
         user_id = request.user.id
@@ -93,6 +96,7 @@ class OrganizationPaymentMethodView(APIView):
             500: OpenApiResponse(description="Internal server error"),
         }
     )
+    @method_decorator(check_activated_user)
     def post(self, request):
         """Create a new payment method for the current organization."""
         serializer = PaymentMethodRequestSerializer(data=request.data)

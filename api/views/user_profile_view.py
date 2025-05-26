@@ -1,6 +1,7 @@
 import json
 import os
 from django.conf import settings
+from ray import method
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
@@ -9,6 +10,8 @@ from rest_framework.exceptions import ValidationError, NotFound
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse
 from ..utils.logger import LoggerSingleton
 from ..utils.db_utils import DatabaseConnection
+from ..middlewares.check_activated_user import check_activated_user
+from django.utils.decorators import method_decorator
 
 logger = LoggerSingleton.get_logger()
 
@@ -88,6 +91,7 @@ class UserProfileByIdView(APIView):
             500: OpenApiResponse(description="Internal server error"),
         }
     )
+    @method_decorator(check_activated_user)
     def get(self, request, user_id):
         try:
             # Get current user's organization
@@ -157,6 +161,7 @@ class GetUsersView(APIView):
             500: OpenApiResponse(description="Internal server error"),
         }
     )
+    @method_decorator(check_activated_user)
     def get(self, request):
         try:
             # Get current user's organization

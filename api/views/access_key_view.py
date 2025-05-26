@@ -8,6 +8,10 @@ from ..services import aws_service
 from ..serializers import AccessKeyResponseSerializer
 from ..utils import get_user_id_from_request
 from ..utils.logger import LoggerSingleton
+from django.utils.decorators import method_decorator
+from ..middlewares.check_payment_info import check_payment_info
+from ..middlewares.check_activated_user import check_activated_user
+
 
 logger = LoggerSingleton.get_logger()
 
@@ -23,6 +27,9 @@ class AccessKeyView(APIView):
         responses={200: AccessKeyResponseSerializer},
         description="Get AWS credentials for the authenticated user"
     )
+
+    @method_decorator(check_activated_user)
+    @method_decorator(check_payment_info)
     def get(self, request):
         try:
             # Debug authentication information

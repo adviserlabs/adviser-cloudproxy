@@ -9,6 +9,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework import status, serializers
 from rest_framework.exceptions import ValidationError, NotFound, PermissionDenied
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse
+from django.utils.decorators import method_decorator
+
+from api.middlewares.check_activated_user import check_activated_user
 from ..utils.logger import LoggerSingleton
 from ..utils.db_utils import DatabaseConnection
 from ..serializers.invite_serializer import InviteRequestSerializer, InviteResponseSerializer
@@ -29,6 +32,7 @@ class InviteView(APIView):
             500: OpenApiResponse(description="Internal server error"),
         }
     )
+    @method_decorator(check_activated_user)
     def post(self, request):
         """Handle the invite user request."""
         serializer = InviteRequestSerializer(data=request.data)

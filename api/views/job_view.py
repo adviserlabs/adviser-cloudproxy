@@ -15,6 +15,7 @@ from ..serializers import (
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 from ..utils import get_user_id_from_request
 from ..middlewares.check_activated_user import check_activated_user
+from ..middlewares.check_payment_info import check_payment_info
 
 class JobView(APIView):
     """
@@ -29,6 +30,8 @@ class JobView(APIView):
         responses={200: JobCreateResponseSerializer},
         description="Create a new job with the specified configuration"
     )
+    @method_decorator(check_activated_user)
+    @method_decorator(check_payment_info)
     def post(self, request):
         user_id = get_user_id_from_request(request)
         
@@ -93,6 +96,8 @@ class JobStatusView(APIView):
         ],
         description="Update the status of a job"
     )
+    @method_decorator(check_activated_user)
+    @method_decorator(check_payment_info)
     def patch(self, request, job_id):
         try:
             # Validate request data
@@ -138,6 +143,8 @@ class JobBucketView(APIView):
         ],
         description="Update the bucket name for a job"
     )
+    @method_decorator(check_activated_user)
+    @method_decorator(check_payment_info)
     def patch(self, request, job_id):
         try:
             # Validate request data
@@ -220,6 +227,7 @@ class UserJobsView(APIView):
         description="Get all jobs for the authenticated user"
     )
     @method_decorator(check_activated_user)
+    @method_decorator(check_payment_info)
     def get(self, request):
         try:
             # Get user ID from request
@@ -259,6 +267,8 @@ class UserJobDetailView(APIView):
         ],
         description="Get a specific job for the authenticated user"
     )
+    @method_decorator(check_activated_user)
+    @method_decorator(check_payment_info)
     def get(self, request, job_id):
         try:
             # Get user ID from request

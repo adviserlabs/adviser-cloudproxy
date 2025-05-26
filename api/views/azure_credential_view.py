@@ -6,6 +6,9 @@ from drf_spectacular.utils import extend_schema
 from ..services import azure_service
 from ..serializers import AzureCredentialResponseSerializer
 from ..utils import get_user_id_from_request
+from ..middlewares.check_payment_info import check_payment_info
+from ..middlewares.check_activated_user import check_activated_user
+from django.utils.decorators import method_decorator
 
 class AzureCredentialView(APIView):
     """
@@ -19,6 +22,8 @@ class AzureCredentialView(APIView):
         responses={200: AzureCredentialResponseSerializer},
         description="Get Azure credentials for the authenticated user"
     )
+    @method_decorator(check_activated_user)
+    @method_decorator(check_payment_info)
     def get(self, request):
         user_id = get_user_id_from_request(request)
         try:
