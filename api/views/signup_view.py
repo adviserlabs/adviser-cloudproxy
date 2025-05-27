@@ -158,15 +158,28 @@ class SignupView(APIView):
             org = DatabaseConnection.execute_query(get_org_query, (prefixed_org_name,), fetch_one=True)
             
             # 8. Create user in database
+            # Check if email contains "integration" and "adviser.sh" for auto-activation
+            # Only allow auto-activation in non-production environments
+            user_status = "PENDING"
+            adviser_env = os.environ.get("ADVISER_ENV", "").lower()
+            phase = os.environ.get("PHASE", "").upper()
+            
+            if ("integration" in user_email.lower() and "adviser.sh" in user_email.lower() and
+                adviser_env == "stage" and phase == "BETA"):
+                user_status = "ACTIVE"
+                logger.info(f"Auto-activating integration user: {user_email} (env: {adviser_env}, phase: {phase})")
+            elif "integration" in user_email.lower() and "adviser.sh" in user_email.lower():
+                logger.warning(f"Integration email detected but not auto-activating due to environment: {user_email} (env: {adviser_env}, phase: {phase})")
+            
             insert_user_query = """
             INSERT INTO user (
-                id, email, name, org_id, roles
-            ) VALUES (%s, %s, %s, %s, %s)
+                id, email, name, org_id, roles, status
+            ) VALUES (%s, %s, %s, %s, %s, %s)
             """
             DatabaseConnection.execute_query(
                 insert_user_query, 
                 (
-                    auth0_user_id, user_email, user_name, org["id"], '{}'
+                    auth0_user_id, user_email, user_name, org["id"], '{}', user_status
                 )
             )
             
@@ -180,7 +193,7 @@ class SignupView(APIView):
                 "id": auth0_user_id,
                 "email": user_email,
                 "name": user_name,
-                "status": "ACTIVE",
+                "status": user_status,
                 "organization": {
                     "name": prefixed_org_name,
                     "stripe_customer_id": stripe_customer.id,
