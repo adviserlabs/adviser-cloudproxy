@@ -104,8 +104,13 @@ class SignupView(APIView):
                 )
             
             # 4. Create user in Auth0+Stripe
+            logger.info(f"Creating Auth0 user for email: {user_email}")
             auth0_user_id = self._create_auth0_user(user_name, user_email, user_password)
+            logger.debug(f"Auth0 user created with ID: {auth0_user_id}")
+            
+            logger.info(f"Creating Stripe customer for user: {user_email}")
             stripe_customer = self._create_stripe_customer(user_name, user_email, auth0_user_id)
+            logger.debug(f"Stripe customer created with ID: {stripe_customer.id}")
             
             # 6. Update Auth0 user with Stripe customer ID
             self._update_auth0_user_metadata(auth0_user_id, stripe_customer.id)
@@ -122,7 +127,8 @@ class SignupView(APIView):
             )
             aws_account_id = aws_result["account_id"]
             aws_account_req_id = aws_result["aws_account_req_id"]
-            logger.info(f"Created AWS account: {aws_account_id}")
+            logger.info(f"Created AWS account: {aws_account_id} for org: {prefixed_org_name}")
+            logger.debug(f"AWS account request ID: {aws_account_req_id}")
             
             # Create Azure subscription and resource group
             azure_result = azure_subscription_manager.create_subscription(
@@ -130,24 +136,29 @@ class SignupView(APIView):
                 email=user_email
             )
             azure_subscription_id = azure_result["subscription_id"]
-            logger.info(f"Created Azure subscription: {azure_subscription_id}")
+            logger.info(f"Created Azure subscription: {azure_subscription_id} for org: {prefixed_org_name}")
+            logger.debug(f"Azure subscription details: {azure_result}")
             
             # 7. Create organization in database
+            org_status = "PENDING"  # Default status for new organizations
+            logger.debug(f"Creating organization with status: {org_status}")
+            
             insert_org_query = """
             INSERT INTO organization (
                 name, admin_email, stripe_customer_id, 
                 aws_account_id, aws_account_req_id,
-                azure_subscription_id
-            ) VALUES (%s, %s, %s, %s, %s, %s)
+                azure_subscription_id, status
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s)
             """
             org_result = DatabaseConnection.execute_query(
                 insert_org_query, 
                 (
                     prefixed_org_name, user_email, stripe_customer.id, 
                     aws_account_id, aws_account_req_id,
-                    azure_subscription_id
+                    azure_subscription_id, org_status
                 )
             )
+            logger.debug(f"Organization created with result: {org_result}")
             
             org_id = org_result["affected_rows"]
             
@@ -164,24 +175,28 @@ class SignupView(APIView):
             adviser_env = os.environ.get("ADVISER_ENV", "").lower()
             phase = os.environ.get("PHASE", "").upper()
             
-            if ("integration" in user_email.lower() and "adviser.sh" in user_email.lower() and
-                adviser_env == "stage" and phase == "BETA"):
+            if ("integration" in user_email.lower() and "adviser.sh" in user_email.lower() and adviser_env == "stage" and phase == "BETA"):
                 user_status = "ACTIVE"
                 logger.info(f"Auto-activating integration user: {user_email} (env: {adviser_env}, phase: {phase})")
+                logger.debug(f"User status set to: {user_status}")
             elif "integration" in user_email.lower() and "adviser.sh" in user_email.lower():
                 logger.warning(f"Integration email detected but not auto-activating due to environment: {user_email} (env: {adviser_env}, phase: {phase})")
+            
+            logger.debug(f"User will be created with status: {user_status}")
             
             insert_user_query = """
             INSERT INTO user (
                 id, email, name, org_id, roles, status
             ) VALUES (%s, %s, %s, %s, %s, %s)
             """
-            DatabaseConnection.execute_query(
+            user_insert_result = DatabaseConnection.execute_query(
                 insert_user_query, 
                 (
                     auth0_user_id, user_email, user_name, org["id"], '{}', user_status
                 )
             )
+            logger.debug(f"User created in database with result: {user_insert_result}")
+            logger.debug(f"User {user_email} created with status: {user_status} in org: {prefixed_org_name}")
             
             # 9. Assign beta-user role if in beta
             is_beta = os.environ.get("BETA", "false").lower() == "true"
@@ -208,6 +223,8 @@ class SignupView(APIView):
             
         except Exception as e:
             logger.error(f"Error creating user: {str(e)}")
+            logger.error(f"User email: {user_email}, Org name: {user_organization_name}")
+            logger.debug(f"Full exception details: {e.__class__.__name__}: {str(e)}")
             return Response({"error": f"Internal Server Error: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
     
     def _get_auth0_management_token(self):

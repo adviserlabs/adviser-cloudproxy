@@ -69,7 +69,7 @@ def check_activated_account(view_func):
             logger.warning(f"Failed to extract user_id")
             return JsonResponse({"error": "Unauthorized"}, status=401)
         else:
-            logger.info(f"Extracted user_id={user_id}")
+            logger.info(f"check_activated_account: Extracted user_id={user_id}")
 
         # Database connection
         db = None
@@ -79,7 +79,7 @@ def check_activated_account(view_func):
             db = next(get_db())
             
             # Get the user and organization using SQLAlchemy
-            logger.debug(f"Checking User in DB {user_id} using SQLAlchemy")
+            logger.debug(f"check_activated_account: Checking User in DB {user_id} using SQLAlchemy")
             
             # Find the user
             user_query = text("""
@@ -90,8 +90,10 @@ def check_activated_account(view_func):
             user_result = db.execute(user_query, {"user_id": user_id}).fetchone()
             
             if not user_result:
-                logger.error(f"User with ID {user_id} not found in the database")
+                logger.error(f"check_activated_account: User with ID {user_id} not found in the database")
                 return JsonResponse({"error": "User not found"}, status=400)
+            
+            logger.debug(f"check_activated_account: Found user {user_result[0]} in org {user_result[2]}")
             
             user = {
                 "id": user_result[0],
@@ -111,8 +113,10 @@ def check_activated_account(view_func):
             org_result = db.execute(org_query, {"org_id": user["org_id"]}).fetchone()
             
             if not org_result:
-                logger.error(f"Organization with ID {user['org_id']} not found in the database")
+                logger.error(f"check_activated_account: Organization with ID {user['org_id']} not found in the database")
                 return JsonResponse({"error": "Organization not found"}, status=400)
+            
+            logger.debug(f"check_activated_account: Found organization {org_result[1]} with status: '{org_result[2]}'")
             
             organization = {
                 "id": org_result[0],
@@ -129,8 +133,11 @@ def check_activated_account(view_func):
             
             # User has already activated the account
             if organization["status"] == "ACTIVE":
+                logger.debug(f"check_activated_account: Organization {organization['name']} is already ACTIVE, proceeding")
                 db.close()
                 return view_func(request, *args, **kwargs)
+            
+            logger.debug(f"check_activated_account: Organization {organization['name']} status is '{organization['status']}', checking AWS account activation")
             
             # Create azure application if needed
             azure_application = None
@@ -156,10 +163,11 @@ def check_activated_account(view_func):
             
             # Get status of account creation
             try:
+                logger.debug(f"check_activated_account: Checking AWS account status for request ID: {organization['aws_account_req_id']}")
                 describe_response = organizations_client.describe_create_account_status(
                     CreateAccountRequestId=organization["aws_account_req_id"]
                 )
-                logger.debug(f"describeCommandResponse={describe_response}")
+                logger.debug(f"check_activated_account: describeCommandResponse={describe_response}")
                 
                 # Check state of account creation
                 account_status = describe_response.get('CreateAccountStatus', {})
@@ -168,7 +176,7 @@ def check_activated_account(view_func):
                 
                 if state == 'SUCCEEDED' and account_id:
                     # Assume role
-                    logger.info(f"Assuming role of aws_account_id={account_id}")
+                    logger.debug(f"check_activated_account: AWS account creation SUCCEEDED, assuming role of aws_account_id={account_id}")
                     
                     # Create STS client
                     sts_client = boto3.client('sts')
@@ -201,17 +209,22 @@ def check_activated_account(view_func):
                         
                         try:
                             # Update user in the database
+                            aws_user_id = create_user_response['User']['UserId']
+                            logger.debug(f"check_activated_account: Created IAM user {username} with ID {aws_user_id}")
+                            
                             update_user_query = text("""
                                 UPDATE user
                                 SET aws_user_id = :aws_user_id
                                 WHERE id = :user_id
                             """)
                             db.execute(update_user_query, {
-                                "aws_user_id": create_user_response['User']['UserId'],
+                                "aws_user_id": aws_user_id,
                                 "user_id": user["id"]
                             })
+                            logger.debug(f"check_activated_account: Updated user {user['id']} with aws_user_id {aws_user_id}")
                             
                             # Update organization in the database
+                            logger.debug(f"check_activated_account: Updating organization {organization['name']} status to ACTIVE")
                             update_org_params = {
                                 "status": "ACTIVE",
                                 "aws_account_id": account_id,
@@ -249,6 +262,7 @@ def check_activated_account(view_func):
                             
                             # Commit the transaction
                             db.commit()
+                            logger.info(f"check_activated_account: Successfully activated organization {organization['name']} and user account")
                             
                             # Continue to the view
                             db.close()
@@ -266,11 +280,13 @@ def check_activated_account(view_func):
                         return JsonResponse({"error": "Failed to setup AWS account"}, status=500)
                 
                 elif state == 'FAILED':
+                    logger.error(f"check_activated_account: AWS account creation FAILED for organization {organization['name']}")
                     return JsonResponse({
                         "error": "Failed to create AWS account. Please contact support."
                     }, status=500)
                 
                 else:
+                    logger.info(f"check_activated_account: AWS account creation still in progress (state: {state}) for organization {organization['name']}")
                     return JsonResponse({
                         "error": "Account not activated. Please try again later"
                     }, status=403)
@@ -280,7 +296,8 @@ def check_activated_account(view_func):
                 return JsonResponse({"error": "Failed to check AWS account status"}, status=500)
             
         except Exception as e:
-            logger.error(f"Error in check_activated_account: {str(e)}")
+            logger.error(f"check_activated_account: Error for user {user_id}: {str(e)}")
+            logger.error(f"check_activated_account: Exception details: {e.__class__.__name__}: {str(e)}")
             logger.error(traceback.format_exc())
             return JsonResponse({"error": "Internal Server Error"}, status=500)
             
