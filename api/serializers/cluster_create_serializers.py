@@ -66,11 +66,7 @@ class ClusterCreateSerializer(serializers.Serializer):
         if (attrs["cloud"] == "aws"):
             if (attrs["region"] not in AWS_REGIONS):
                 raise serializers.ValidationError(f"Invalid AWS region: {attrs['region']}. Valid regions are: {', '.join(AWS_REGIONS)}")
-            if (attrs["instance_type"] not in AWS_INSTANCE_TYPES):
-                raise serializers.ValidationError(f"Invalid AWS instance type: {attrs['instance_type']}. Valid instance types are: {', '.join(AWS_INSTANCE_TYPES)}")
         elif (attrs["cloud"] == "azure"):
             if (attrs["region"] not in AZURE_REGIONS):
                 raise serializers.ValidationError(f"Invalid Azure region: {attrs['region']}. Valid regions are: {', '.join(AZURE_REGIONS)}")
-            if (attrs["instance_type"] not in AZURE_INSTANCE_TYPES):
-                raise serializers.ValidationError(f"Invalid Azure instance type: {attrs['instance_type']}. Valid instance types are: {', '.join(AZURE_INSTANCE_TYPES)}")
         return attrs

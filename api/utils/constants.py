@@ -19,13 +19,12 @@ AZURE_REGIONS = [
     "northeurope", "westeurope", "eastasia", "southeastasia"
 ]
 
-# Instance Types
+# Instance Types - TODO: get lists from AWS/Azure dynamically
 AWS_INSTANCE_TYPES = [
     "t2.micro", "t2.small", "t2.medium", "t2.large",
     "t3.micro", "t3.small", "t3.medium", "t3.large",
     "m5.large", "m5.xlarge", "m5.2xlarge"
 ]
-
 AZURE_INSTANCE_TYPES = [
     "Standard_B1s", "Standard_B2s", "Standard_B1ms",
     "Standard_B2ms", "Standard_D2s_v3", "Standard_D4s_v3",
