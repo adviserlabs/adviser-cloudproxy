@@ -181,13 +181,15 @@ class SignupView(APIView):
             azure_cust_client_secret = os.environ.get("AZURE_CUST_CLIENT_SECRET")
             azure_cust_role_assignment_id = os.environ.get("AZURE_CUST_ROLE_ASSIGNMENT_ID")
             azure_cust_service_principal_id = os.environ.get("AZURE_CUST_SERVICE_PRINCIPAL_ID")
+            azure_cust_application_id = os.environ.get("AZURE_CUST_APPLICATION_ID")
             
             # Check all Azure environment variables are defined
             azure_env_vars = {
                 "AZURE_CUST_SUB": azure_cust_sub,
                 "AZURE_CUST_CLIENT_SECRET": azure_cust_client_secret,
                 "AZURE_CUST_ROLE_ASSIGNMENT_ID": azure_cust_role_assignment_id,
-                "AZURE_CUST_SERVICE_PRINCIPAL_ID": azure_cust_service_principal_id
+                "AZURE_CUST_SERVICE_PRINCIPAL_ID": azure_cust_service_principal_id,
+                "AZURE_CUST_APPLICATION_ID": azure_cust_application_id
             }
             
             for var_name, var_value in azure_env_vars.items():
@@ -236,20 +238,22 @@ class SignupView(APIView):
                 azure_client_secret = azure_cust_client_secret.strip()
                 azure_role_assignment_id = azure_cust_role_assignment_id.strip()
                 azure_service_principal_id = azure_cust_service_principal_id.strip()
-                azure_application_id = None  # This field is not required for static configuration
+                azure_application_id = azure_cust_application_id.strip()
                 azure_subscription_req_id = None  # This field is not used
                 
                 logger.info(f"Using static Azure subscription: {azure_subscription_id} for org: {prefixed_org_name}")
                 logger.info(f"Using static Azure client secret: {azure_client_secret[:10]}... for org: {prefixed_org_name}")
                 logger.info(f"Using static Azure role assignment ID: {azure_role_assignment_id} for org: {prefixed_org_name}")
                 logger.info(f"Using static Azure service principal ID: {azure_service_principal_id} for org: {prefixed_org_name}")
+                logger.info(f"Using static Azure application ID: {azure_application_id} for org: {prefixed_org_name}")
                 
                 # Check all static values are non-blank
                 static_azure_vars = {
                     "AZURE_CUST_SUB": azure_subscription_id,
                     "AZURE_CUST_CLIENT_SECRET": azure_client_secret,
                     "AZURE_CUST_ROLE_ASSIGNMENT_ID": azure_role_assignment_id,
-                    "AZURE_CUST_SERVICE_PRINCIPAL_ID": azure_service_principal_id
+                    "AZURE_CUST_SERVICE_PRINCIPAL_ID": azure_service_principal_id,
+                    "AZURE_CUST_APPLICATION_ID": azure_application_id
                 }
                 
                 for var_name, var_value in static_azure_vars.items():
