@@ -211,6 +211,36 @@ class LoginView(APIView):
             logger.debug(f"Exception details: {e.__class__.__name__}: {str(e)}")
             return Response({"error": "Internal Server Error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    def _check_and_update_user_activation(self, email, user_id):
+        """Check Auth0 email verification and update user status if verified."""
+        try:
+            from ..utils import auth_utils
+            from ..models import User
+            
+            logger.debug(f"Getting Auth0 management token for email verification check")
+            token = auth_utils.get_management_token()
+            logger.debug(f"Fetching Auth0 user data for {email}")
+            auth_user = auth_utils.get_user_by_email(email, token)
+            
+            email_verified = auth_user.get("email_verified")
+            logger.info(f"Auth0 email_verified status for {email}: {email_verified}")
+            
+            if email_verified:
+                logger.info(f"Email verified during login, updating user {email} status to ACTIVE")
+                # Update user status in database
+                user_obj = User.objects.get(id=user_id)
+                user_obj.status = "ACTIVE"
+                user_obj.save()
+                logger.info(f"User {email} status updated to ACTIVE in database")
+                return "ACTIVE"
+            else:
+                return "PENDING"
+                
+        except Exception as e:
+            logger.error(f"Error checking Auth0 email verification for {email}: {str(e)}")
+            logger.debug(f"Auth0 check exception details: {e.__class__.__name__}: {str(e)}")
+            return "PENDING"
+
 class RefreshTokenView(APIView):
     """Refresh token endpoint to get a new access token."""
     authentication_classes = []  # Explicitly set empty authentication classes
@@ -307,33 +337,3 @@ class RevokeRefreshTokenView(APIView):
         except requests.exceptions.RequestException as e:
             logger.error(f"Revoke token API call failed: {str(e)}")
             return Response({"error": "Error revoking token"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-    
-    def _check_and_update_user_activation(self, email, user_id):
-        """Check Auth0 email verification and update user status if verified."""
-        try:
-            from ..utils import auth_utils
-            from ..models import User
-            
-            logger.debug(f"Getting Auth0 management token for email verification check")
-            token = auth_utils.get_management_token()
-            logger.debug(f"Fetching Auth0 user data for {email}")
-            auth_user = auth_utils.get_user_by_email(email, token)
-            
-            email_verified = auth_user.get("email_verified")
-            logger.info(f"Auth0 email_verified status for {email}: {email_verified}")
-            
-            if email_verified:
-                logger.info(f"Email verified during login, updating user {email} status to ACTIVE")
-                # Update user status in database
-                user_obj = User.objects.get(id=user_id)
-                user_obj.status = "ACTIVE"
-                user_obj.save()
-                logger.info(f"User {email} status updated to ACTIVE in database")
-                return "ACTIVE"
-            else:
-                return "PENDING"
-                
-        except Exception as e:
-            logger.error(f"Error checking Auth0 email verification for {email}: {str(e)}")
-            logger.debug(f"Auth0 check exception details: {e.__class__.__name__}: {str(e)}")
-            return "PENDING"
