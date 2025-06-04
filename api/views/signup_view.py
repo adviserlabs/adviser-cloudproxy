@@ -115,29 +115,150 @@ class SignupView(APIView):
             # 6. Update Auth0 user with Stripe customer ID
             self._update_auth0_user_metadata(auth0_user_id, stripe_customer.id)
             
-            # Create AWS account
-            auth0_id_stripped = auth0_user_id.replace('|', '')
-            aws_account_email = f"customer+{auth0_id_stripped}@adviser.sh"
-            aws_role_name = "OrganizationAccountAccessRole"
+            # Handle AWS account creation based on environment variables
+            aws_cust_acct = os.environ.get("AWS_CUST_ACCT")
+            aws_cust_req_id = os.environ.get("AWS_CUST_REQ_ID")
             
-            aws_result = aws_account_manager.create_account(
-                email=aws_account_email,
-                account_name=prefixed_org_name,
-                role_name=aws_role_name
-            )
-            aws_account_id = aws_result["account_id"]
-            aws_account_req_id = aws_result["aws_account_req_id"]
-            logger.info(f"Created AWS account: {aws_account_id} for org: {prefixed_org_name}")
-            logger.debug(f"AWS account request ID: {aws_account_req_id}")
+            if aws_cust_acct is None:
+                logger.error("AWS_CUST_ACCT environment variable is not set")
+                return Response(
+                    {"error": "AWS_CUST_ACCT environment variable is required but not assigned"}, 
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                )
             
-            # Create Azure subscription and resource group
-            azure_result = azure_subscription_manager.create_subscription(
-                organization_name=prefixed_org_name,
-                email=user_email
-            )
-            azure_subscription_id = azure_result["subscription_id"]
-            logger.info(f"Created Azure subscription: {azure_subscription_id} for org: {prefixed_org_name}")
-            logger.debug(f"Azure subscription details: {azure_result}")
+            if aws_cust_req_id is None:
+                logger.error("AWS_CUST_REQ_ID environment variable is not set")
+                return Response(
+                    {"error": "AWS_CUST_REQ_ID environment variable is required but not assigned"}, 
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                )
+            
+            if aws_cust_acct.lower() == "dynamic" and aws_cust_req_id.lower() == "dynamic":
+                # Create AWS account dynamically (existing logic)
+                auth0_id_stripped = auth0_user_id.replace('|', '')
+                aws_account_email = f"customer+{auth0_id_stripped}@adviser.sh"
+                aws_role_name = "OrganizationAccountAccessRole"
+                
+                aws_result = aws_account_manager.create_account(
+                    email=aws_account_email,
+                    account_name=prefixed_org_name,
+                    role_name=aws_role_name
+                )
+                aws_account_id = aws_result["account_id"]
+                aws_account_req_id = aws_result["aws_account_req_id"]
+                logger.info(f"Created AWS account: {aws_account_id} for org: {prefixed_org_name}")
+                logger.debug(f"AWS account request ID: {aws_account_req_id}")
+            elif aws_cust_acct.lower() == "dynamic" or aws_cust_req_id.lower() == "dynamic":
+                # Both variables must be "dynamic" or both must be static
+                logger.error("AWS_CUST_ACCT and AWS_CUST_REQ_ID must both be 'dynamic' or both be static values")
+                return Response(
+                    {"error": "AWS_CUST_ACCT and AWS_CUST_REQ_ID must both be 'dynamic' or both be static values"}, 
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                )
+            else:
+                # Use static AWS account values from environment variables
+                aws_account_id = aws_cust_acct.strip()
+                aws_account_req_id = aws_cust_req_id.strip()
+                logger.info(f"Using static AWS account: {aws_account_id} for org: {prefixed_org_name}")
+                logger.info(f"Using static AWS request ID: {aws_account_req_id} for org: {prefixed_org_name}")
+                
+                if not aws_account_id:
+                    logger.error("AWS_CUST_ACCT environment variable is blank")
+                    return Response(
+                        {"error": "AWS_CUST_ACCT environment variable cannot be blank"}, 
+                        status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                    )
+                
+                if not aws_account_req_id:
+                    logger.error("AWS_CUST_REQ_ID environment variable is blank")
+                    return Response(
+                        {"error": "AWS_CUST_REQ_ID environment variable cannot be blank"}, 
+                        status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                    )
+            
+            # Handle Azure subscription creation based on environment variables
+            azure_cust_sub = os.environ.get("AZURE_CUST_SUB")
+            azure_cust_client_secret = os.environ.get("AZURE_CUST_CLIENT_SECRET")
+            azure_cust_role_assignment_id = os.environ.get("AZURE_CUST_ROLE_ASSIGNMENT_ID")
+            azure_cust_service_principal_id = os.environ.get("AZURE_CUST_SERVICE_PRINCIPAL_ID")
+            
+            # Check all Azure environment variables are defined
+            azure_env_vars = {
+                "AZURE_CUST_SUB": azure_cust_sub,
+                "AZURE_CUST_CLIENT_SECRET": azure_cust_client_secret,
+                "AZURE_CUST_ROLE_ASSIGNMENT_ID": azure_cust_role_assignment_id,
+                "AZURE_CUST_SERVICE_PRINCIPAL_ID": azure_cust_service_principal_id
+            }
+            
+            for var_name, var_value in azure_env_vars.items():
+                if var_value is None:
+                    logger.error(f"{var_name} environment variable is not set")
+                    return Response(
+                        {"error": f"{var_name} environment variable is required but not assigned"}, 
+                        status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                    )
+            
+            # Check if all Azure variables are "dynamic" or all are static
+            azure_dynamic_flags = [var.lower() == "dynamic" for var in azure_env_vars.values()]
+            
+            if all(azure_dynamic_flags):
+                # Create Azure subscription and application dynamically (existing logic)
+                azure_subscription_result = azure_subscription_manager.create_subscription(
+                    organization_name=prefixed_org_name,
+                    email=user_email
+                )
+                azure_subscription_id = azure_subscription_result["subscription_id"]
+                logger.info(f"Created Azure subscription: {azure_subscription_id} for org: {prefixed_org_name}")
+                logger.debug(f"Azure subscription details: {azure_subscription_result}")
+                
+                # Create Azure application for the subscription
+                azure_app_result = azure_subscription_manager.create_azure_application(
+                    org_name=prefixed_org_name,
+                    subscription_id=azure_subscription_id
+                )
+                azure_application_id = azure_app_result["azure_application_id"]
+                azure_service_principal_id = azure_app_result["azure_service_principal_id"]
+                azure_client_secret = azure_app_result["azure_client_secret"]
+                azure_role_assignment_id = azure_app_result["azure_role_assignment_id"]
+                azure_subscription_req_id = None  # Not used in current implementation
+                
+                logger.info(f"Created Azure application: {azure_application_id} for org: {prefixed_org_name}")
+            elif any(azure_dynamic_flags):
+                # Mixed dynamic/static values are not allowed
+                logger.error("All Azure environment variables must be 'dynamic' or all must be static values")
+                return Response(
+                    {"error": "All Azure environment variables must be 'dynamic' or all must be static values"}, 
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                )
+            else:
+                # Use static Azure values from environment variables
+                azure_subscription_id = azure_cust_sub.strip()
+                azure_client_secret = azure_cust_client_secret.strip()
+                azure_role_assignment_id = azure_cust_role_assignment_id.strip()
+                azure_service_principal_id = azure_cust_service_principal_id.strip()
+                azure_application_id = None  # This field is not required for static configuration
+                azure_subscription_req_id = None  # This field is not used
+                
+                logger.info(f"Using static Azure subscription: {azure_subscription_id} for org: {prefixed_org_name}")
+                logger.info(f"Using static Azure client secret: {azure_client_secret[:10]}... for org: {prefixed_org_name}")
+                logger.info(f"Using static Azure role assignment ID: {azure_role_assignment_id} for org: {prefixed_org_name}")
+                logger.info(f"Using static Azure service principal ID: {azure_service_principal_id} for org: {prefixed_org_name}")
+                
+                # Check all static values are non-blank
+                static_azure_vars = {
+                    "AZURE_CUST_SUB": azure_subscription_id,
+                    "AZURE_CUST_CLIENT_SECRET": azure_client_secret,
+                    "AZURE_CUST_ROLE_ASSIGNMENT_ID": azure_role_assignment_id,
+                    "AZURE_CUST_SERVICE_PRINCIPAL_ID": azure_service_principal_id
+                }
+                
+                for var_name, var_value in static_azure_vars.items():
+                    if not var_value:
+                        logger.error(f"{var_name} environment variable is blank")
+                        return Response(
+                            {"error": f"{var_name} environment variable cannot be blank"}, 
+                            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                        )
             
             # 7. Create organization in database
             org_status = "PENDING"  # Default status for new organizations
@@ -147,15 +268,19 @@ class SignupView(APIView):
             INSERT INTO organization (
                 name, admin_email, stripe_customer_id, 
                 aws_account_id, aws_account_req_id,
-                azure_subscription_id, status
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                azure_subscription_id, azure_application_id, azure_client_secret,
+                azure_role_assignment_id, azure_service_principal_id, azure_subscription_req_id,
+                status
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """
             org_result = DatabaseConnection.execute_query(
                 insert_org_query, 
                 (
                     prefixed_org_name, user_email, stripe_customer.id, 
                     aws_account_id, aws_account_req_id,
-                    azure_subscription_id, org_status
+                    azure_subscription_id, azure_application_id, azure_client_secret,
+                    azure_role_assignment_id, azure_service_principal_id, azure_subscription_req_id,
+                    org_status
                 )
             )
             logger.debug(f"Organization created with result: {org_result}")
