@@ -75,14 +75,14 @@ class Organization(models.Model):
     status = models.CharField(max_length=8)
     admin_email = models.CharField(unique=True, max_length=256)
     aws_account_id = models.CharField(unique=False, max_length=256, blank=True, null=True)
-    aws_account_req_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
+    aws_account_req_id = models.CharField(unique=False, max_length=256, blank=True, null=True)
     stripe_customer_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
-    azure_application_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
-    azure_client_secret = models.CharField(unique=True, max_length=256, blank=True, null=True)
-    azure_role_assignment_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
-    azure_service_principal_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
-    azure_subscription_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
-    azure_subscription_req_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
+    azure_application_id = models.CharField(unique=False, max_length=256, blank=True, null=True)
+    azure_client_secret = models.CharField(unique=False, max_length=256, blank=True, null=True)
+    azure_role_assignment_id = models.CharField(unique=False, max_length=256, blank=True, null=True)
+    azure_service_principal_id = models.CharField(unique=False, max_length=256, blank=True, null=True)
+    azure_subscription_id = models.CharField(unique=False, max_length=256, blank=True, null=True)
+    azure_subscription_req_id = models.CharField(unique=False, max_length=256, blank=True, null=True)
 
     class Meta:
         managed = True
