@@ -2,15 +2,21 @@ import os
 import requests
 from api.utils.logger import LoggerSingleton
 
+def _get_base_url():
+    """Get ISSUER_BASE_URL with trailing slash removed"""
+    base_url = os.getenv("ISSUER_BASE_URL", "")
+    return base_url.rstrip("/")
+
 def get_management_token():
     logger = LoggerSingleton.get_logger()
     try:
+        issuer_base_url = _get_base_url()
         response = requests.post(
-            os.getenv("ISSUER_BASE_URL") + "/oauth/token",
+            f"{issuer_base_url}/oauth/token",
             json={
                 "client_id": os.getenv("AUTH0_MANAGEMENT_CLIENT_ID"),
                 "client_secret": os.getenv("AUTH0_MANAGEMENT_CLIENT_SECRET"),
-                "audience": os.getenv("ISSUER_BASE_URL") + "/api/v2/",
+                "audience": f"{issuer_base_url}/api/v2/",
                 "grant_type": "client_credentials"
             },
             headers={"content-type": "application/json"}
@@ -24,8 +30,9 @@ def get_management_token():
 def get_user_by_email(email, token):
     logger = LoggerSingleton.get_logger()
     try:
+        issuer_base_url = _get_base_url()
         response = requests.get(
-            f"{os.getenv('ISSUER_BASE_URL')}/api/v2/users-by-email",
+            f"{issuer_base_url}/api/v2/users-by-email",
             headers={"authorization": f"Bearer {token}"},
             params={"email": email}
         )
