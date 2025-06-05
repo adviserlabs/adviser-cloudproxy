@@ -44,13 +44,13 @@ class ClusterService:
             })
             cluster_id = result.lastrowid
             
-            # Update cluster name based on id
+            # Update cluster name based on org_id and id
             update_query = text("""
                 UPDATE cluster 
-                SET name = CONCAT('adviser-cluster-', :cluster_id) 
+                SET name = CONCAT('adviser-org-', :org_id, '-clst-', :cluster_id) 
                 WHERE id = :cluster_id
             """)
-            db.execute(update_query, {"cluster_id": cluster_id})
+            db.execute(update_query, {"cluster_id": cluster_id, "org_id": org_id})
             
             # Fetch the created cluster
             get_query = text("SELECT * FROM cluster WHERE id = :cluster_id")
