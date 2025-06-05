@@ -13,6 +13,18 @@ from ..utils.logger import LoggerSingleton
 
 logger = LoggerSingleton.get_logger()
 
+def sanitize_azure_name(name):
+    """
+    Sanitize a name for Azure resource naming.
+    Azure resource names can only contain: letters, digits, '-', '.', '(', ')' or '_'
+    """
+    import re
+    # Replace invalid characters with hyphens
+    clean_name = re.sub(r"[^a-zA-Z0-9\-\.\(\)_]", "-", name.lower())
+    # Remove consecutive hyphens and strip leading/trailing hyphens
+    clean_name = re.sub(r"-+", "-", clean_name).strip("-")
+    return clean_name
+
 class AzureSubscriptionManager:
     """
     Utility class for managing Azure subscriptions and resources.
@@ -189,7 +201,7 @@ class AzureSubscriptionManager:
             time.sleep(10)
             
             # Clean org name for resource group naming
-            clean_org_name = organization_name.lower().replace(" ", "-")
+            clean_org_name = sanitize_azure_name(organization_name)
             resource_group_name = f"adviser-{clean_org_name}-rg"
             
             # Create the resource management client for the new subscription
