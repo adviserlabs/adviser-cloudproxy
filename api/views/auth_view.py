@@ -161,17 +161,23 @@ class LoginView(APIView):
             )
             
             logger.debug(f"Auth0 response status: {response.status_code}")
-            if response.status_code >= 400:
-                logger.error(f"Auth0 authentication failed for {email}: {response.status_code} - {response.text}")
             
-            if response.status_code == 200:
-                logger.debug(f"Auth0 authentication successful for user: {email}")
-                logger.debug(f"Auth0 Response after login: {response.json()}")
-            else:
+            if response.status_code != 200:
                 logger.error(f"Auth0 authentication failed for {email} with status {response.status_code}")
                 logger.debug(f"Auth0 error response: {response.text}")
+                
+                if response.status_code == 403:
+                    return Response({"error": "Invalid email or password"}, status=status.HTTP_401_UNAUTHORIZED)
+                elif response.status_code == 401:
+                    return Response({"error": "Invalid credentials"}, status=status.HTTP_401_UNAUTHORIZED)
+                elif response.status_code == 429:
+                    return Response({"error": "Too many login attempts. Please try again later."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+                else:
+                    return Response({"error": "Authentication service unavailable"}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
             
+            logger.debug(f"Auth0 authentication successful for user: {email}")
             auth_data = response.json()
+            logger.debug(f"Auth0 Response after login: {auth_data}")
             
             logger.info(f"Login successful for user: {email}")
             logger.debug(f"Returning user data: {db_user}")
