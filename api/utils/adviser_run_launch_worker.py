@@ -83,10 +83,15 @@ if mount != "" and bucket_name != "":
             })  
 task.set_resources(
     Resources(cloud=cloud_provider, instance_type=instance_type, region=region))
-# Launch the job without streaming, then tail logs with the job ID
-job_id, _ = launch(task, cluster_name=cluster_name, down=clean, stream_logs=False, _quiet_optimizer=True)
-# Stream the job logs to stdout using the job ID
-if job_id is not None:
+# Launch the job with streaming enabled
+job_id, handle = launch(task, cluster_name=cluster_name, down=clean, stream_logs=True, _quiet_optimizer=True)
+
+# If job_id is None, it means only cluster creation happened (no job submitted)
+# In this case, we should exit successfully since cluster creation completed
+if job_id is None:
+    logger.info("Cluster creation completed successfully")
+    os._exit(0)  # Success - cluster created but no job to run
+else:
     # Stream logs until job completes
     tail_logs_exit_code = tail_logs(cluster_name=cluster_name, job_id=job_id, follow=True)
     
@@ -95,6 +100,3 @@ if job_id is not None:
         os._exit(0)  # Success
     else:
         os._exit(1)  # Failure
-else:
-    logger.error("Error: Failed to get job ID from launch")
-    os._exit(1)

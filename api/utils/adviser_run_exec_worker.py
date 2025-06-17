@@ -11,13 +11,15 @@ from private_skypilot.sky.execution import exec
 from private_skypilot.sky.core import tail_logs
 from api.utils.store_utils import add_store_with_retries
 import requests
-# Use absolute import instead of relative import
-from api.services import job_service
 
 # Use Django's logging configuration
 import django
 from django.conf import settings
 django.setup()
+
+# Import Django services after django.setup()
+from api.services import job_service
+
 logger = logging.getLogger(__name__)
 
 # Force all SkyPilot output to go to stdout
