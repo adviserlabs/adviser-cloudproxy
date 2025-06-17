@@ -1,15 +1,38 @@
 import sys
 import os
+import logging
 
 # Add the grandparent dir to sys.path
 grandparent_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(grandparent_dir)
 
-from private_skypilot.sky import Task, AWS, Azure, Resources, launch, Storage, StorageMode, StoreType
+from private_skypilot.sky import Task, AWS, Azure, Resources, Storage, StorageMode, StoreType
+from private_skypilot.sky.execution import launch
+from private_skypilot.sky.core import tail_logs
 from api.utils.store_utils import add_store_with_retries
 import requests
-# Use absolute import instead of relative import
+
+# Use Django's logging configuration
+import django
+from django.conf import settings
+django.setup()
+
+# Import Django services after django.setup()
 from api.services import job_service
+
+logger = logging.getLogger(__name__)
+
+# Force all SkyPilot output to go to stdout
+class StdoutWrapper:
+    def write(self, text):
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    
+    def flush(self):
+        sys.stdout.flush()
+
+# Replace stderr with stdout wrapper to capture all output
+sys.stderr = StdoutWrapper()
 
 """
 Worker script that provisions a new cloud cluster and runs a command on it.
@@ -46,7 +69,7 @@ task = Task(setup=setup_command, run=run_command, workdir=workdir)
 ACCESS_TOKEN = os.environ.get("ACCESS_TOKEN", "")
 if mount != "" and bucket_name != "":
     storage = Storage(name=bucket_name, mode=StorageMode.MOUNT)
-    add_store_with_retries(storage, storage_type)
+    add_store_with_retries(storage, storage_type, region)
     if (cloud.lower() == "azure"):
             storage_account_name = storage.stores[StoreType.AZURE].storage_account_name
             resource_group_name = storage.stores[StoreType.AZURE].resource_group_name
@@ -60,4 +83,18 @@ if mount != "" and bucket_name != "":
             })  
 task.set_resources(
     Resources(cloud=cloud_provider, instance_type=instance_type, region=region))
-launch(task, cluster_name=cluster_name, down=clean)
+# Launch the job without streaming, then tail logs with the job ID
+job_id, _ = launch(task, cluster_name=cluster_name, down=clean, stream_logs=False, _quiet_optimizer=True)
+# Stream the job logs to stdout using the job ID
+if job_id is not None:
+    # Stream logs until job completes
+    tail_logs_exit_code = tail_logs(cluster_name=cluster_name, job_id=job_id, follow=True)
+    
+    # Use tail_logs exit code as primary indicator since SkyPilot messaging is inconsistent
+    if tail_logs_exit_code == 0:
+        os._exit(0)  # Success
+    else:
+        os._exit(1)  # Failure
+else:
+    logger.error("Error: Failed to get job ID from launch")
+    os._exit(1)

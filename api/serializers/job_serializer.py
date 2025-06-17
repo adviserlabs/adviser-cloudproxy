@@ -11,10 +11,13 @@ class JobSerializer(serializers.Serializer):
     mount = serializers.CharField(required=False, allow_null=True)
     cloud = serializers.CharField(required=False, default="aws")
     created_at = serializers.DateTimeField(read_only=True)
+    completed_at = serializers.DateTimeField(read_only=True, required=False, allow_null=True)
     azure_storage_account = serializers.CharField(required=False, allow_null=True)
     azure_storage_resource_group = serializers.CharField(required=False, allow_null=True)
     cluster_id = serializers.IntegerField()
     bucket_name = serializers.CharField(required=False, allow_null=True)
+    region = serializers.CharField(read_only=True, required=False, allow_null=True)
+    cluster_name = serializers.CharField(read_only=True, required=False, allow_null=True)
 
 class JobCreateRequestSerializer(serializers.Serializer):
     """Serializer for job creation request"""
@@ -32,7 +35,8 @@ class JobCreateResponseSerializer(serializers.Serializer):
 
 class JobStatusUpdateSerializer(serializers.Serializer):
     """Serializer for job status update request"""
-    status = serializers.CharField()
+    VALID_STATUSES = ['PENDING', 'RUNNING', 'SUCCESS', 'FAIL']
+    status = serializers.ChoiceField(choices=VALID_STATUSES)
 
 class JobStatusUpdateResponseSerializer(serializers.Serializer):
     """Serializer for job status update response"""

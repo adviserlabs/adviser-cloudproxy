@@ -2,7 +2,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from api.serializers import AdviserRunSerializer
-from api.utils.logger import LoggerSingleton, filter_subprocess_output
+from api.utils.logger import LoggerSingleton, filter_subprocess_output, filter_subprocess_output_regex
 from rest_framework import status
 from django.http import StreamingHttpResponse
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiExample
@@ -21,6 +21,7 @@ import hashlib
 import base64
 from ..services import aws_service, azure_service, cluster_service, job_service
 from ..utils import get_user_id_from_request
+from django.conf import settings
 
 
 class AdviserRunView(APIView):
@@ -85,32 +86,101 @@ class AdviserRunView(APIView):
                         "AZURE_CLIENT_SECRET": azure_credentials['azureClientSecret'],
                         "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
                         "ACCESS_TOKEN": str(request.auth),
+                        "SKYPILOT_MINIMIZE_LOGGING": settings.SKYPILOT_MINIMIZE_LOGGING,
+                        "PYTHONUNBUFFERED": "1",
                         }
-            def on_process_complete(exit_code, cluster_id, job_id, clean=False):
-                logger.info(f"Job completed for {job_id}")
-                if exit_code != 0:
-                    new_status = "ERROR"
-                    logger.info(f"Job failed with exit code {exit_code}")
-                else:
-                    new_status = "COMPLETED"
-                # Update the job status in local database
-                try:
-                    job_service.update_job_status(job_id, new_status)
-                    logger.info(f"Job status updated to {new_status} for {job_id}")
-                except Exception as e:
-                    logger.error(f"Failed to update job status to {new_status} for {job_id}: {str(e)}")
-                
-                # Mark cluster as READY or DELETED
-                if clean: 
-                    new_status = "DELETED"
-                else:
-                    new_status = "READY"
+            def create_worker_stream(worker_cmd, job_id, cluster_id, clean=False):
+                """Create a streaming response for worker execution with status tracking"""
+                def worker_stream():
+                    process = subprocess.Popen(
+                        worker_cmd,
+                        env={**os.environ, **env_vars},
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        universal_newlines=True,
+                        bufsize=1
+                    )
                     
-                try:
-                    cluster_service.update_cluster_status(cluster_id, new_status)
-                    logger.info(f"Cluster status updated to {new_status} for {cluster_id}")
-                except Exception as e:
-                    logger.error(f"Failed to update cluster status to {new_status} for {cluster_id}: {str(e)}")
+                    # Update job status to RUNNING once worker process starts successfully
+                    try:
+                        job_service.update_job_status(job_id, "RUNNING")
+                        logger.info(f"Job status updated to RUNNING for {job_id}")
+                    except Exception as e:
+                        logger.error(f"Failed to update job status to RUNNING for {job_id}: {str(e)}")
+                    
+                    # Start a thread to monitor process completion
+                    def monitor_process():
+                        exit_code = process.wait()
+                        logger.info(f"Job completed for {job_id} with exit code: {exit_code}")
+                        
+                        # Update job status based on exit code
+                        if exit_code != 0:
+                            job_status = "FAIL"
+                            logger.info(f"Job failed with exit code {exit_code}")
+                        else:
+                            job_status = "SUCCESS"
+                            logger.info(f"Job succeeded with exit code {exit_code}")
+                        
+                        logger.info(f"Attempting to update job {job_id} status to {job_status}")
+                        try:
+                            result = job_service.update_job_status(job_id, job_status)
+                            logger.info(f"Job status update result for {job_id}: {result}")
+                            logger.info(f"Job status successfully updated to {job_status} for {job_id}")
+                            
+                            # Double-check by reading the job back
+                            import time
+                            time.sleep(0.5)  # Brief delay to ensure persistence
+                            try:
+                                from ..utils import get_user_id_from_request
+                                # We don't have user_id here, so let's get job without user validation
+                                from sqlalchemy import text
+                                from ..services.database import get_db
+                                db = next(get_db())
+                                verify_query = text("SELECT status FROM job WHERE id = :job_id")
+                                verify_result = db.execute(verify_query, {"job_id": job_id}).fetchone()
+                                actual_status = verify_result.status if verify_result else "NOT_FOUND"
+                                logger.info(f"VERIFICATION: Job {job_id} actual status in DB: '{actual_status}'")
+                                db.close()
+                            except Exception as verify_error:
+                                logger.error(f"Failed to verify job status: {str(verify_error)}")
+                                
+                        except Exception as e:
+                            logger.error(f"Failed to update job status to {job_status} for {job_id}: {str(e)}")
+                            logger.error(f"Exception details: {e.__class__.__name__}: {str(e)}")
+                            import traceback
+                            logger.error(f"Traceback: {traceback.format_exc()}")
+                        
+                        # Update cluster status
+                        if clean: 
+                            cluster_status = "DELETED"
+                        else:
+                            cluster_status = "READY"
+                            
+                        try:
+                            cluster_service.update_cluster_status(cluster_id, cluster_status)
+                            logger.info(f"Cluster status updated to {cluster_status} for {cluster_id}")
+                        except Exception as e:
+                            logger.error(f"Failed to update cluster status to {cluster_status} for {cluster_id}: {str(e)}")
+                    
+                    Thread(target=monitor_process, daemon=True).start()
+
+                    for line in process.stdout:
+                        if filter_subprocess_output(line):
+                            filtered_line = filter_subprocess_output_regex(line)
+                            
+                            # Replace SkyPilot job ID with Adviser job ID format
+                            import re
+                            job_id_pattern = r"Job submitted, ID: (\d+)"
+                            match = re.search(job_id_pattern, filtered_line)
+                            if match:
+                                skypilot_job_id = match.group(1)
+                                filtered_line = re.sub(job_id_pattern, f"Job submitted, ID: Adviser-{job_id}", filtered_line)
+                                logger.info(f"Replaced SkyPilot job ID {skypilot_job_id} with Adviser-{job_id}")
+                            
+                            yield f"{filtered_line.strip()}\n"
+                
+                return worker_stream()
+
             if (job_run_info["force_create"]):
                 logger.info("Force creating cluster")
                 # Create a cluster in local database with INUSE status
@@ -178,33 +248,19 @@ class AdviserRunView(APIView):
                         logger.error(f"Failed to update bucket name for job {job_id}: {str(e)}")
 
                 # Stream output from worker that provisions a new cluster and runs a command on it
-                def log_launch_worker_stream():
-                    process = subprocess.Popen(
-                      ["python3", "-u", "api/utils/adviser_run_launch_worker.py",
+                launch_worker_cmd = ["python3", "-u", "api/utils/adviser_run_launch_worker.py",
                       job_run_info["run"], job_run_info["setup"], 
                       job_run_info["work_dir"], 
                       cluster_info["cloud"], cluster_info["instance_type"],
                       cluster_info["region"], cluster_info["name"],
                       job_run_info["mount"], bucket_name,
-                      str(job_run_info["clean"]), str(job_id)],  
-                      env={**os.environ, **env_vars},
-                      stdout=subprocess.PIPE,
-                      stderr=subprocess.STDOUT,
-                      text=True,
-                      bufsize=1
-                    )
-                    # Start a thread to monitor process completion
-                    def monitor_process():
-                        exit_code = process.wait()
-                        on_process_complete(exit_code, cluster_info['id'], job_id, clean=job_run_info["clean"].lower() == "true")
-                    
-                    Thread(target=monitor_process, daemon=True).start()
+                      str(job_run_info["clean"]), str(job_id)]
 
-                    for line in process.stdout:
-                        if filter_subprocess_output(line):
-                            yield f"{line.strip()}\n"
-
-                return StreamingHttpResponse(log_launch_worker_stream(), content_type='text/plain')
+                return StreamingHttpResponse(
+                    create_worker_stream(launch_worker_cmd, job_id, cluster_info['id'], 
+                                       clean=job_run_info["clean"].lower() == "true"), 
+                    content_type='text/plain'
+                )
 
             # Get cluster info from local database
             try:
@@ -271,29 +327,15 @@ class AdviserRunView(APIView):
             # Stream output from worker that executes a command on an existing cluster
             # Combine setup and run commands using bash subshells
             setup_and_run_cmd = f"( {job_run_info['setup']} ) && ( {job_run_info['run']} )"
-            def log_exec_worker_stream():
-                process = subprocess.Popen(
-                    ["python3", "-u", "api/utils/adviser_run_exec_worker.py",
+            exec_worker_cmd = ["python3", "-u", "api/utils/adviser_run_exec_worker.py",
                     setup_and_run_cmd, job_run_info["work_dir"],
                     cluster_info["cloud"], cluster_info["instance_type"],
                     cluster_info["region"], cluster_info["name"],
                     job_run_info["mount"], bucket_name,
-                    "false", str(job_id)],
-                    env={**os.environ, **env_vars},
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    text=True,
-                    bufsize=1
-                )
-                # Start a thread to monitor process completion
-                def monitor_process():
-                    exit_code = process.wait()
-                    on_process_complete(exit_code, cluster_info["id"], job_id)
-                
-                Thread(target=monitor_process, daemon=True).start()
+                    "false", str(job_id)]
 
-                for line in process.stdout:
-                    if filter_subprocess_output(line):
-                        yield f"{line.strip()}\n"
-            return StreamingHttpResponse(log_exec_worker_stream(), content_type='text/plain')
+            return StreamingHttpResponse(
+                create_worker_stream(exec_worker_cmd, job_id, cluster_info["id"]), 
+                content_type='text/plain'
+            )
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

@@ -52,13 +52,21 @@ class Cluster(models.Model):
 
 
 class Job(models.Model):
+    STATUS_CHOICES = [
+        ('PENDING', 'Pending'),
+        ('RUNNING', 'Running'),
+        ('SUCCESS', 'Success'),
+        ('FAIL', 'Fail'),
+    ]
+    
     user = models.ForeignKey('User', models.DO_NOTHING)
-    status = models.CharField(max_length=9)
+    status = models.CharField(max_length=9, choices=STATUS_CHOICES, default='PENDING')
     work_dir = models.CharField(max_length=191)
     run = models.CharField(max_length=191)
     setup = models.CharField(max_length=191, blank=True, null=True)
     mount = models.CharField(max_length=191, blank=True, null=True)
     created_at = models.DateTimeField()
+    completed_at = models.DateTimeField(blank=True, null=True)
     cloud = models.CharField(max_length=191)
     azure_storage_account = models.CharField(max_length=191, blank=True, null=True)
     azure_storage_resource_group = models.CharField(max_length=191, blank=True, null=True)

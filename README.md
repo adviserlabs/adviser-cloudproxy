@@ -55,25 +55,30 @@ MAX_WORKER_PROCESSES=4
 PRIVATE_IP='*'
 SECRET_KEY=......
 
-# PHASE=BETA means no-one will ever have to pay on this environment
-PHASE=BETA
+# ADVISER_PHASE=BETA means no-one will ever have to pay on this environment
+ADVISER_PHASE=BETA
 ```
 
 ### Installation Steps
 
 ```bash
 # sudo dnf -y install git python rsync # may be needed first
-git clone --recurse-submodules git@github.com:adviserlabs/adviser-cloudproxy.git && cd adviser-cloudproxy
+git clone --recurse-submodules git@github.com:adviserlabs/adviser-cloudproxy.git
+cd adviser-cloudproxy
 
 # Set up Django
 python -m venv venv  # First time only
 source venv/bin/activate
 pip install -r requirements.txt
 
-# Set up skypilot - make sure still in the venv
-cd private_skypilot
-pip install -e ".[aws]"
-pip install -e ".[azure]"
+# Set up skypilot - MAKE SURE IN THE VENV if you came here from the future!
+(
+    cd private_skypilot/
+    git pull --tags      #get all the tags, not needed at first, but will be needed later on
+    git checkout v0.9.3  #TODO, update this if we update to a later version of skypilot
+    pip install -e ".[aws]"
+    pip install -e ".[azure]"
+)
 ```
 
 Be sure whenever you start the server, that you've activated the Virtual Env in the
@@ -154,8 +159,8 @@ MAX_WORKER_PROCESSES=4
 PRIVATE_IP='*'
 SECRET_KEY=......
 
-# PHASE=BETA means no-one will ever have to pay on this cluster
-#PHASE=BETA
+# ADVISER_PHASE=BETA means no-one will ever have to pay on this cluster
+#ADVISER_PHASE=BETA
 ```
 
 Start server with logs into acp.log:
@@ -166,7 +171,8 @@ Start server with logs into acp.log:
 
 ## Project Structure Overview
 
-The project follows Django's standard architecture with a focus on the API layer. Here's how the key components interact:
+The project follows Django's standard architecture with a focus on the API
+layer. Here's how the key components interact:
 
 ### API Layer Components
 
@@ -185,6 +191,26 @@ The project follows Django's standard architecture with a focus on the API layer
    - Defines API endpoints
    - Routes incoming requests to appropriate views
 
+4. **Utils** (`api/utils/`)
+   - Cloud provider utilities (AWS, Azure)
+   - Authentication and authorization helpers
+   - Database interaction utilities
+   - Background workers for cluster and job operations
+   - File handling and storage utilities
+   - Logging and common utility functions
+
+5. **Services**  (`api/services/`)
+   - Cloud service abstractions (AWS, Azure, cluster management)
+   - Database service layer
+   - Job execution and management services
+   - Business logic separated from views
+
+6. **Middlewares** (`api/middlewares/`)
+   - User activation status validation
+   - Payment information verification
+   - Permission and authorization checks
+   - Request preprocessing and validation
+
 ### API Documentation
 
 The API documentation is available at the following endpoints:
@@ -193,91 +219,7 @@ The API documentation is available at the following endpoints:
 - ReDoc: http://localhost:8000/api/redoc/
 - OpenAPI Schema: http://localhost:8000/api/schema/
 
-The documentation provides details about all available endpoints, request/response formats, and allows for testing the API directly from the browser.
+The documentation provides details about all available endpoints,
+request/response formats, and allows for testing the API directly from the
+browser.
 
-### Interaction Flow
-
-1. A client makes an HTTP request to a specific URL endpoint
-2. `urls.py` matches the URL pattern and routes the request to the appropriate view
-3. The view:
-   - Processes the request
-   - Uses serializers to validate and transform data
-   - Performs business logic
-   - Returns an HTTP response
-
-## Routes
-
-To test this:
-
-1. Log in and note down access token
-1. Get a temporary aws access key by calling adviser backend's endpoint.
-   ![](images/access-key.png)
-1. Call cluster create endpoint similar to below
-
-```bash
-export BEARER_TOKEN=temp_access_token_from_above
-export ACCESS_KEY_ID=access_key_id_from_above
-export SECRET_ACCESS_KEY=secret_access_key_from_above
-export SESSION_TOKEN=session_token_from_above
-export WORK_DIR_ZIPFILE=${PWD}/workdir_zipfile.zip
-
-curl -X POST \
-  http://localhost:8000/api/v1/cluster/create/ \
-  -H "Authorization: Bearer ${BEARER_TOKEN}" \
-  -F "cluster_id=2" \
-  -F "cluster_name=new_adviser_test_1" \
-  -F "cloud=aws" \
-  -F "region=us-west-2" \
-  -F "instance_type=t2.medium" \
-  -F "work_dir=." \
-  -F "setup=ls" \
-  -F "aws_access_key_id=${ACCESS_KEY_ID}" \
-  -F "aws_secret_access_key=${SECRET_ACCESS_KEY}" \
-  -F "aws_session_token=${SESSION_TOKEN}" \
-  -F "zip_file=@${WORK_DIR_ZIPFILE};type=application/zip"
-```
-
-3. Call adviser run similar to below
-
-```bash
-export BEARER_TOKEN=temp_access_token_from_above
-export ACCESS_KEY_ID=access_key_id_from_above
-export SECRET_ACCESS_KEY=secret_access_key_from_above
-export SESSION_TOKEN=session_token_from_above
-
-curl -X POST http://localhost:8000/api/job/run/ \
-	-H "Authorization: Bearer ${BEARER_TOKEN}" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "cluster_name": "new_adviser_test_1",
-    "cloud": "aws",
-    "region": "us-west-2",
-    "instance_type": "t2.medium",
-    "work_dir": ".",
-    "aws_access_key_id": "${ACCESS_KEY_ID}",
-    "aws_secret_access_key": "${SECRET_ACCESS_KEY}",
-    "aws_session_token": "${SESSION_TOKEN}",
-    "run_command": "ls"
-  }'
-
-```
-
-4. Call cluster delete endpoint similar to below
-
-```bash
-export BEARER_TOKEN=temp_access_token_from_above
-export ACCESS_KEY_ID=access_key_id_from_above
-export SECRET_ACCESS_KEY=secret_access_key_from_above
-export SESSION_TOKEN=session_token_from_above
-curl -X POST http://localhost:8000/api/v1/cluster/delete/ \
-	-H "Authorization: Bearer ${BEARER_TOKEN}" \
--H "Content-Type: application/json" \
--d '{
-  "cluster_name": "new_adviser_test_1",
-  "aws_credentials": {
-    "aws_access_key_id": "${ACCESS_KEY_ID}",
-    "aws_secret_access_key": "${SECRET_ACCESS_KEY}",
-    "aws_session_token": "${SESSION_TOKEN}"
-  }
-}'
-```

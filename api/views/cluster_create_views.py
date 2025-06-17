@@ -4,7 +4,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
 from django.http import StreamingHttpResponse
 from ..serializers import ClusterCreateSerializer
-from ..utils.logger import LoggerSingleton, filter_subprocess_output
+from ..utils.logger import LoggerSingleton, filter_subprocess_output, filter_subprocess_output_regex
 from ..utils.pool_runner import run_with_env_to_file_cluster_create
 from ..utils.file_utils import unzip_and_rename
 from .. import process_pool
@@ -44,7 +44,8 @@ class ClusterCreateView(APIView):
                     "work_dir": "/workdir",
                     "setup": "pip install -r requirements.txt",
                     "zip_file": "binary file content",
-                    "instance_count": 2
+                    "instance_count": 2,
+                    "storage_size_gib": 512
                 }
             )
         ]
@@ -132,12 +133,18 @@ class ClusterCreateView(APIView):
             def log_stream():
                 # Get instance_count or use default value of 1
                 instance_count = cluster_info.get('instance_count', 1)
+                # Get storage_size_gib if provided
+                storage_size_gib = cluster_info.get('storage_size_gib', None)
 
-                # Always include instance_count parameter
+                # Build command with optional storage_size_gib parameter
                 cmd = ["python3", "-u", "api/utils/cluster_create_worker.py",
                       cluster_info["setup"], cluster_info["work_dir"],
                       cluster_info["cloud"], cluster_info["instance_type"],
                       cluster_info["region"], cluster_name, str(instance_count)]
+                
+                # Add storage_size_gib if provided
+                if storage_size_gib is not None:
+                    cmd.append(str(storage_size_gib))
 
                 process = subprocess.Popen(
                     cmd,
@@ -157,7 +164,8 @@ class ClusterCreateView(APIView):
 
                 for line in process.stdout:
                     if filter_subprocess_output(line):
-                        yield f"{line.strip()}\n"
+                        filtered_line = filter_subprocess_output_regex(line)
+                        yield f"{filtered_line.strip()}\n"
 
             return StreamingHttpResponse(log_stream(), content_type='text/plain')
         else:

@@ -14,7 +14,7 @@ URL="${1:-$DEFAULT_URL}"
 echo "=================================="
 echo "Adviser CloudProxy Integration Tests"
 echo "=================================="
-echo "Target URL: $URL"
+echo "Target URL: $URL (change with cmdline arg)"
 echo "Script Dir: $SCRIPT_DIR"
 echo ""
 

@@ -109,6 +109,19 @@ class InviteView(APIView):
             auth0_user = auth0_response.json()
             new_user_id = auth0_user["user_id"]
             
+            # Auto-verify email for integration test users
+            adviser_env = settings.ADVISER_ENV.lower()
+            adviser_phase = settings.ADVISER_PHASE.upper()
+            
+            if ("staging" in email.lower() and "adviser.sh" in email.lower() and 
+                adviser_env == "stage" and adviser_phase == "BETA"):
+                logger.info(f"Auto-verifying email for integration test invited user: {email}")
+                try:
+                    self._verify_auth0_user_email(new_user_id)
+                    logger.info(f"Email verified successfully for integration invited user: {email}")
+                except Exception as e:
+                    logger.warning(f"Failed to verify email for integration invited user {email}: {str(e)}, continuing invite process")
+            
             # Send password reset email to the user
             reset_response = requests.post(
                 f"{settings.AUTH0_ISSUER}/dbconnections/change_password",
@@ -176,4 +189,31 @@ class InviteView(APIView):
             return response.json()["access_token"]
         except Exception as e:
             logger.error(f"Error getting Auth0 management token: {str(e)}")
+            raise
+            
+    def _verify_auth0_user_email(self, user_id):
+        """Mark Auth0 user email as verified."""
+        try:
+            token = self._get_auth0_management_token()
+            
+            response = requests.patch(
+                f"{settings.AUTH0_ISSUER.rstrip('/')}/api/v2/users/{user_id}",
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {token}"
+                },
+                json={
+                    "email_verified": True
+                }
+            )
+            
+            if response.status_code >= 400:
+                logger.error(f"Auth0 email verification failed: {response.status_code} - {response.text}")
+                raise Exception(f"Failed to verify Auth0 user email: {response.text}")
+                
+            logger.debug(f"Auth0 user email verified successfully for user: {user_id}")
+            return True
+            
+        except Exception as e:
+            logger.error(f"Error verifying Auth0 user email: {str(e)}")
             raise

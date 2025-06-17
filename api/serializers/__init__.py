@@ -16,6 +16,7 @@ from .job_serializer import (
     JobBucketUpdateSerializer, JobBucketUpdateResponseSerializer,
     JobAzureStorageUpdateSerializer, JobAzureStorageUpdateResponseSerializer
 )
+from .cli_check_serializer import CliCheckRequestSerializer, CliCheckResponseSerializer
 
 __all__ = [
     'ClusterCreateSerializer', 'ClusterDeleteSerializer', 'AdviserRunSerializer',
@@ -26,5 +27,6 @@ __all__ = [
     'JobSerializer', 'JobCreateRequestSerializer', 'JobCreateResponseSerializer',
     'JobStatusUpdateSerializer', 'JobStatusUpdateResponseSerializer',
     'JobBucketUpdateSerializer', 'JobBucketUpdateResponseSerializer',
-    'JobAzureStorageUpdateSerializer', 'JobAzureStorageUpdateResponseSerializer'
+    'JobAzureStorageUpdateSerializer', 'JobAzureStorageUpdateResponseSerializer',
+    'CliCheckRequestSerializer', 'CliCheckResponseSerializer'
 ]

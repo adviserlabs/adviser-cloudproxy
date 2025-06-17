@@ -44,6 +44,11 @@ class ClusterCreateSerializer(serializers.Serializer):
         help_text="Number of instances to launch in the cluster (default: 1)"
     )
 
+    storage_size_gib = serializers.IntegerField(
+        required=False,
+        help_text="Disk size in GiB for each instance in the cluster"
+    )
+
     def validate_cloud(self, value):
         """Validate the cloud provider."""
         if value.lower() not in ["aws", "azure"]:
@@ -60,6 +65,12 @@ class ClusterCreateSerializer(serializers.Serializer):
         """Validate that the instance count is a positive integer."""
         if value <= 0:
             raise serializers.ValidationError("Instance count must be a positive integer.")
+        return value
+
+    def validate_storage_size_gib(self, value):
+        """Validate that the storage size is a positive integer."""
+        if value is not None and value <= 0:
+            raise serializers.ValidationError("Storage size must be a positive integer (in GiB).")
         return value
 
     def validate(self, attrs):

@@ -5,6 +5,7 @@ from rest_framework import status
 from django.http import Http404
 from django.utils.decorators import method_decorator
 from ..services import job_service
+from ..utils.logger import LoggerSingleton
 from ..serializers import (
     JobCreateRequestSerializer, JobCreateResponseSerializer,
     JobStatusUpdateSerializer, JobStatusUpdateResponseSerializer,
@@ -99,13 +100,20 @@ class JobStatusView(APIView):
     @method_decorator(check_activated_user)
     @method_decorator(check_payment_info)
     def patch(self, request, job_id):
+        logger = LoggerSingleton.get_logger()
         try:
+            logger.warning(f"! JobStatusView API called for job {job_id} with data: {request.data}")
+            logger.warning(f"! Request headers: {dict(request.headers)}")
+            logger.warning(f"! Request user: {getattr(request, 'user', 'Unknown')}")
+            
             # Validate request data
             serializer = JobStatusUpdateSerializer(data=request.data)
             if not serializer.is_valid():
+                logger.error(f"! JobStatusView validation failed for job {job_id}: {serializer.errors}")
                 return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
                 
             status_value = serializer.validated_data.get('status')
+            logger.warning(f"! JobStatusView updating job {job_id} to status: {status_value}")
             
             # Update job status
             job_service.update_job_status(job_id, status_value)
@@ -223,8 +231,17 @@ class UserJobsView(APIView):
     permission_classes = [IsAuthenticated]
     
     @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                name="since",
+                description="Filter jobs created on or after this timestamp (ISO 8601 format)",
+                required=False,
+                type=str,
+                location=OpenApiParameter.QUERY
+            )
+        ],
         responses={200: JobSerializer(many=True)},
-        description="Get all jobs for the authenticated user"
+        description="Get all jobs for the authenticated user, optionally filtered by creation date"
     )
     @method_decorator(check_activated_user)
     @method_decorator(check_payment_info)
@@ -233,8 +250,11 @@ class UserJobsView(APIView):
             # Get user ID from request
             user_id = get_user_id_from_request(request)
             
+            # Get optional since parameter
+            since = request.query_params.get('since')
+            
             # Get all jobs for user
-            jobs = job_service.get_jobs_by_user(user_id)
+            jobs = job_service.get_jobs_by_user(user_id, since=since)
             
             # Serialize and return response
             serializer = JobSerializer(jobs, many=True)

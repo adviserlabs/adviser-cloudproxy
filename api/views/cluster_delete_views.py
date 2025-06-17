@@ -3,7 +3,7 @@ from rest_framework.response import Response
 from rest_framework import status
 from django.http import StreamingHttpResponse
 from ..serializers import ClusterDeleteSerializer
-from ..utils.logger import LoggerSingleton, filter_subprocess_output
+from ..utils.logger import LoggerSingleton, filter_subprocess_output, filter_subprocess_output_regex
 from ..utils.pool_runner import run_with_env_cluster_delete
 from .. import process_pool
 import os
@@ -104,7 +104,8 @@ class ClusterDeleteView(APIView):
 
                 for line in process.stdout:
                     if filter_subprocess_output(line):
-                        yield f"{line.strip()}\n"
+                        filtered_line = filter_subprocess_output_regex(line)
+                        yield f"{filtered_line.strip()}\n"
 
             return StreamingHttpResponse(log_stream(), content_type='text/plain')
         else:

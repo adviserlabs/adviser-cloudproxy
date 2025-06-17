@@ -7,6 +7,7 @@ from .views import (
     JobView, JobStatusView, JobBucketView, JobAzureStorageView
 )
 from .views.health_view import HealthCheckView, AuthDebugView
+from .views.cli_check_view import CliCheckView
 from .views.auth_view import (
     AuthCheckView, LoginView, RefreshTokenView, RevokeRefreshTokenView
 )
@@ -27,6 +28,7 @@ urlpatterns = [
     path('health/', HealthCheckView.as_view()),
     path('auth/', AuthCheckView.as_view()),
     path('auth-debug/', AuthDebugView.as_view()),
+    path('v1/cli-check/', CliCheckView.as_view()),
     
     # Authentication endpoints
     path('v1/login/', LoginView.as_view()),

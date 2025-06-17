@@ -138,6 +138,13 @@ AZURE_SUBSCRIPTION_ID = os.getenv("AZURE_SUBSCRIPTION_ID")
 
 AWS_ORGANIZATION_ACCESS_ROLE = "OrganizationAccountAccessRole"
 
+# SkyPilot settings
+SKYPILOT_MINIMIZE_LOGGING = os.getenv("SKYPILOT_MINIMIZE_LOGGING", "true")
+
+# Adviser environment settings
+ADVISER_ENV = os.getenv("ADVISER_ENV", "development")
+ADVISER_PHASE = os.getenv("ADVISER_PHASE", "PROD")
+
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
