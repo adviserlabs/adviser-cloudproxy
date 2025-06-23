@@ -2,7 +2,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from api.serializers import AdviserRunSerializer
-from api.utils.logger import LoggerSingleton, filter_subprocess_output, filter_subprocess_output_regex
+from api.utils.logger import LoggerSingleton, filter_subprocess_output_regex
 from rest_framework import status
 from django.http import StreamingHttpResponse
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiExample
@@ -16,7 +16,6 @@ from ..utils.file_utils import unzip_and_rename
 from django.core.files.storage import default_storage
 from django.core.files.base import ContentFile
 from private_skypilot.sky import Storage, StoreType, StorageMode
-from ..utils.store_utils import add_store_with_retries
 import hashlib
 import base64
 from ..services import aws_service, azure_service, cluster_service, job_service
@@ -85,8 +84,15 @@ class AdviserRunView(APIView):
                         "AZURE_CLIENT_ID": azure_credentials['azureClientId'],
                         "AZURE_CLIENT_SECRET": azure_credentials['azureClientSecret'],
                         "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
+                        "AZURE_AUTH_METHOD": "service_principal",  # Force service principal auth
+                        "AZURE_STORAGE_ACCOUNT": azure_credentials.get('storageAccount', ''),
+                        "ARM_TENANT_ID": azure_credentials['azureTenantId'],  # Alternative env var names
+                        "ARM_CLIENT_ID": azure_credentials['azureClientId'],
+                        "ARM_CLIENT_SECRET": azure_credentials['azureClientSecret'],
+                        "ARM_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
                         "ACCESS_TOKEN": str(request.auth),
                         "SKYPILOT_MINIMIZE_LOGGING": settings.SKYPILOT_MINIMIZE_LOGGING,
+                        "SKYPILOT_DEBUG": settings.SKYPILOT_DEBUG,
                         "PYTHONUNBUFFERED": "1",
                         }
             def create_worker_stream(worker_cmd, job_id, cluster_id, clean=False):
@@ -100,19 +106,19 @@ class AdviserRunView(APIView):
                         universal_newlines=True,
                         bufsize=1
                     )
-                    
+
                     # Update job status to RUNNING once worker process starts successfully
                     try:
                         job_service.update_job_status(job_id, "RUNNING")
                         logger.info(f"Job status updated to RUNNING for {job_id}")
                     except Exception as e:
                         logger.error(f"Failed to update job status to RUNNING for {job_id}: {str(e)}")
-                    
+
                     # Start a thread to monitor process completion
                     def monitor_process():
                         exit_code = process.wait()
                         logger.info(f"Job completed for {job_id} with exit code: {exit_code}")
-                        
+
                         # Update job status based on exit code
                         if exit_code != 0:
                             job_status = "FAIL"
@@ -120,13 +126,13 @@ class AdviserRunView(APIView):
                         else:
                             job_status = "SUCCESS"
                             logger.info(f"Job succeeded with exit code {exit_code}")
-                        
+
                         logger.info(f"Attempting to update job {job_id} status to {job_status}")
                         try:
                             result = job_service.update_job_status(job_id, job_status)
                             logger.info(f"Job status update result for {job_id}: {result}")
                             logger.info(f"Job status successfully updated to {job_status} for {job_id}")
-                            
+
                             # Double-check by reading the job back
                             import time
                             time.sleep(0.5)  # Brief delay to ensure persistence
@@ -143,31 +149,31 @@ class AdviserRunView(APIView):
                                 db.close()
                             except Exception as verify_error:
                                 logger.error(f"Failed to verify job status: {str(verify_error)}")
-                                
+
                         except Exception as e:
                             logger.error(f"Failed to update job status to {job_status} for {job_id}: {str(e)}")
                             logger.error(f"Exception details: {e.__class__.__name__}: {str(e)}")
                             import traceback
                             logger.error(f"Traceback: {traceback.format_exc()}")
-                        
+
                         # Update cluster status
-                        if clean: 
+                        if clean:
                             cluster_status = "DELETED"
                         else:
                             cluster_status = "READY"
-                            
+
                         try:
                             cluster_service.update_cluster_status(cluster_id, cluster_status)
                             logger.info(f"Cluster status updated to {cluster_status} for {cluster_id}")
                         except Exception as e:
                             logger.error(f"Failed to update cluster status to {cluster_status} for {cluster_id}: {str(e)}")
-                    
+
                     Thread(target=monitor_process, daemon=True).start()
 
                     for line in process.stdout:
-                        if filter_subprocess_output(line):
-                            filtered_line = filter_subprocess_output_regex(line)
-                            
+                        filtered_line = filter_subprocess_output_regex(line)
+                        if filtered_line.strip():
+
                             # Replace SkyPilot job ID with Adviser job ID format
                             import re
                             job_id_pattern = r"Job submitted, ID: (\d+)"
@@ -176,9 +182,9 @@ class AdviserRunView(APIView):
                                 skypilot_job_id = match.group(1)
                                 filtered_line = re.sub(job_id_pattern, f"Job submitted, ID: Adviser-{job_id}", filtered_line)
                                 logger.info(f"Replaced SkyPilot job ID {skypilot_job_id} with Adviser-{job_id}")
-                            
+
                             yield f"{filtered_line.strip()}\n"
-                
+
                 return worker_stream()
 
             if (job_run_info["force_create"]):
@@ -201,24 +207,12 @@ class AdviserRunView(APIView):
                     logger.error(f"Failed to create cluster: {str(e)}")
                     return Response({"message": "Failed to create cluster", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
 
-                # Save the uploaded zip file
-                zip_file = request.FILES['zip_file']
-                zip_file_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster_name}_workdir_{zip_file.name}"
-                default_storage.save(zip_file_path, ContentFile(zip_file.read()))
-
-                # Unzip the file and rename the unzipped folder to {cluster_name}_workdir
-                unzip_and_rename(zip_file_path, cluster_name)
-
-                # Get the path to the unzipped folder
-                unzipped_folder_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster_name}_workdir"
-                job_run_info['work_dir'] = unzipped_folder_path
-
-                # Create a job record in the local database
+                # Create a job record in the local database first to get job_id
                 try:
                     job = job_service.create_job(
                         user_id=user_id,
                         run=job_run_info["run"],
-                        work_dir=job_run_info["work_dir"],
+                        work_dir="",  # Will update after zip processing
                         setup=cluster_info["setup"],
                         mount=job_run_info["mount"],
                         cloud=cluster_info["cloud"],
@@ -234,31 +228,64 @@ class AdviserRunView(APIView):
                         logger.error(f"Failed to update cluster status to DELETED for {cluster_id}: {str(delete_error)}")
                     return Response({"message": "Failed to create job", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
 
-                if job_run_info["mount"] != "":
-                    if cluster_info["cloud"] == "aws":
-                        bucket_name = f"adviser-{aws_credentials['accessKeyId']}-c{cluster_id}-j{job_id}".lower()
-                    elif cluster_info["cloud"] == "azure":
-                        client_hash = hashlib.sha256(azure_credentials['azureClientId'].encode()).hexdigest()[:10]  # 10 hex chars
-                        bucket_name = f"adv{client_hash}c{cluster_id}j{job_id}"[:24].lower()
-                    # Update bucket name in local database
-                    try:
-                        job_service.update_job_bucket_name(job_id, bucket_name)
-                        logger.info("Bucket name updated in local database")
-                    except Exception as e:
-                        logger.error(f"Failed to update bucket name for job {job_id}: {str(e)}")
+                # Save the uploaded zip file
+                zip_file = request.FILES['zip_file']
+                zip_file_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster_name}_job_{job_id}_workdir_{zip_file.name}"
+                default_storage.save(zip_file_path, ContentFile(zip_file.read()))
 
-                # Stream output from worker that provisions a new cluster and runs a command on it
+                # Unzip the file and rename the unzipped folder to {cluster_name}_job_{job_id}_workdir
+                folder_name = f"{cluster_name}_job_{job_id}"
+                unzip_and_rename(zip_file_path, folder_name)
+
+                # Get the path to the unzipped folder
+                unzipped_folder_path = f"{WORK_DIR_UPLOADS_DIR}/{folder_name}_workdir"
+                job_run_info['work_dir'] = unzipped_folder_path
+
+                # Always create a bucket for job output - default to "output" if no mount specified
+                mount_dir = job_run_info["mount"] if job_run_info["mount"] != "" else "output"
+
+                # Clean mount directory from workdir to prevent mount conflicts
+                mount_path_in_workdir = f"{unzipped_folder_path}/{mount_dir}"
+                if os.path.exists(mount_path_in_workdir):
+                    import shutil
+                    shutil.rmtree(mount_path_in_workdir)
+                    logger.info(f"Cleaned mount directory {mount_path_in_workdir} to prevent mount conflicts")
+
+                # Update job record with the correct work_dir path
+                try:
+                    job_service.update_job_work_dir(job_id, job_run_info["work_dir"])
+                except Exception as e:
+                    logger.error(f"Failed to update job work_dir for {job_id}: {str(e)}")
+
+                logger.info(f"DEBUG: Mount configuration - job_run_info['mount']: '{job_run_info['mount']}', mount_dir: '{mount_dir}'")
+
+                if cluster_info["cloud"] == "aws":
+                    bucket_name = f"adviser-{aws_credentials['accessKeyId']}-c{cluster_id}-j{job_id}".lower()
+                elif cluster_info["cloud"] == "azure":
+                    client_hash = hashlib.sha256(azure_credentials['azureClientId'].encode()).hexdigest()[:10]  # 10 hex chars
+                    bucket_name = f"adv{client_hash}c{cluster_id}j{job_id}"[:24].lower()
+                # Update bucket name in local database
+                try:
+                    job_service.update_job_bucket_name(job_id, bucket_name)
+                    logger.info("Bucket name updated in local database")
+                except Exception as e:
+                    logger.error(f"Failed to update bucket name for job {job_id}: {str(e)}")
+
+                # Stream output from unified worker (force new cluster)
                 launch_worker_cmd = ["python3", "-u", "api/utils/adviser_run_launch_worker.py",
-                      job_run_info["run"], job_run_info["setup"], 
-                      job_run_info["work_dir"], 
+                      job_run_info["run"], job_run_info["setup"],
+                      job_run_info["work_dir"],
                       cluster_info["cloud"], cluster_info["instance_type"],
                       cluster_info["region"], cluster_info["name"],
-                      job_run_info["mount"], bucket_name,
-                      str(job_run_info["clean"]), str(job_id)]
+                      mount_dir, bucket_name,
+                      str(job_run_info["clean"]), str(job_id), "true"]
+
+                logger.info(f"DEBUG: Launch worker command: {launch_worker_cmd}")
+                logger.info(f"DEBUG: mount_dir='{mount_dir}', bucket_name='{bucket_name}'")
 
                 return StreamingHttpResponse(
-                    create_worker_stream(launch_worker_cmd, job_id, cluster_info['id'], 
-                                       clean=job_run_info["clean"].lower() == "true"), 
+                    create_worker_stream(launch_worker_cmd, job_id, cluster_info['id'],
+                                       clean=job_run_info["clean"].lower() == "true"),
                     content_type='text/plain'
                 )
 
@@ -300,42 +327,53 @@ class AdviserRunView(APIView):
 
             # Save the uploaded zip file
             zip_file = request.FILES['zip_file']
-            zip_file_path = f"{WORK_DIR_UPLOADS_DIR}/job_{job_id}_workdir_{zip_file.name}"
+            zip_file_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster_info['name']}_job_{job_id}_workdir_{zip_file.name}"
             default_storage.save(zip_file_path, ContentFile(zip_file.read()))
 
-            # Unzip the file and rename the unzipped folder to {cluster_info['name']}_workdir
-            unzip_and_rename(zip_file_path, f"job_{job_id}")
+            # Unzip the file and rename the unzipped folder to {cluster_name}_job_{job_id}_workdir
+            folder_name = f"{cluster_info['name']}_job_{job_id}"
+            unzip_and_rename(zip_file_path, folder_name)
 
             # Get the path to the unzipped folder
-            unzipped_folder_path = f"{WORK_DIR_UPLOADS_DIR}/job_{job_id}_workdir"
+            unzipped_folder_path = f"{WORK_DIR_UPLOADS_DIR}/{folder_name}_workdir"
             job_run_info['work_dir'] = unzipped_folder_path
 
-            if job_run_info["mount"] != "":
-                if cluster_info["cloud"] == "aws":
-                    bucket_name = f"adviser-{aws_credentials['accessKeyId']}-c{job_run_info['cluster_id']}-j{job_id}".lower()
-                elif cluster_info["cloud"] == "azure":
-                    client_hash = hashlib.sha256(azure_credentials['azureClientId'].encode()).hexdigest()[:10]  # 10 hex chars
-                    bucket_name = f"adv{client_hash}c{job_run_info['cluster_id']}j{job_id}"[:24].lower()
+            # Always create a bucket for job output - default to "output" if no mount specified
+            mount_dir = job_run_info["mount"] if job_run_info["mount"] != "" else "output"
 
-                # Update bucket name in local database
-                try:
-                    job_service.update_job_bucket_name(job_id, bucket_name)
-                    logger.info("Bucket name updated in local database")
-                except Exception as e:
-                    logger.error(f"Failed to update bucket name for job {job_id}: {str(e)}")
-            
-            # Stream output from worker that executes a command on an existing cluster
+            # Clean mount directory from workdir to prevent mount conflicts
+            mount_path_in_workdir = f"{unzipped_folder_path}/{mount_dir}"
+            if os.path.exists(mount_path_in_workdir):
+                import shutil
+                shutil.rmtree(mount_path_in_workdir)
+                logger.info(f"Cleaned mount directory {mount_path_in_workdir} to prevent mount conflicts")
+            logger.info(f"DEBUG: Mount configuration (exec) - job_run_info['mount']: '{job_run_info['mount']}', mount_dir: '{mount_dir}'")
+
+            if cluster_info["cloud"] == "aws":
+                bucket_name = f"adviser-{aws_credentials['accessKeyId']}-c{job_run_info['cluster_id']}-j{job_id}".lower()
+            elif cluster_info["cloud"] == "azure":
+                client_hash = hashlib.sha256(azure_credentials['azureClientId'].encode()).hexdigest()[:10]  # 10 hex chars
+                bucket_name = f"adv{client_hash}c{job_run_info['cluster_id']}j{job_id}"[:24].lower()
+
+            # Update bucket name in local database
+            try:
+                job_service.update_job_bucket_name(job_id, bucket_name)
+                logger.info("Bucket name updated in local database")
+            except Exception as e:
+                logger.error(f"Failed to update bucket name for job {job_id}: {str(e)}")
+
+            # Stream output from unified worker (use existing cluster)
             # Combine setup and run commands using bash subshells
             setup_and_run_cmd = f"( {job_run_info['setup']} ) && ( {job_run_info['run']} )"
-            exec_worker_cmd = ["python3", "-u", "api/utils/adviser_run_exec_worker.py",
-                    setup_and_run_cmd, job_run_info["work_dir"],
+            unified_worker_cmd = ["python3", "-u", "api/utils/adviser_run_launch_worker.py",
+                    setup_and_run_cmd, "", job_run_info["work_dir"],
                     cluster_info["cloud"], cluster_info["instance_type"],
                     cluster_info["region"], cluster_info["name"],
-                    job_run_info["mount"], bucket_name,
-                    "false", str(job_id)]
+                    mount_dir, bucket_name,
+                    "false", str(job_id), "false"]
 
             return StreamingHttpResponse(
-                create_worker_stream(exec_worker_cmd, job_id, cluster_info["id"]), 
+                create_worker_stream(unified_worker_cmd, job_id, cluster_info["id"]),
                 content_type='text/plain'
             )
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

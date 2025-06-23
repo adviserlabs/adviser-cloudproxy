@@ -9,7 +9,7 @@ from .job_view import JobView, JobStatusView, JobBucketView, JobAzureStorageView
 
 __all__ = [
     'ClusterCreateView', 'ClusterDeleteView', 'AdviserRunView',
-    'AccessKeyView', 'AzureCredentialView', 
+    'AccessKeyView', 'AzureCredentialView',
     'ClusterView', 'ClusterStatusView', 'UserClusterView', 'UserClustersListView',
     'OrgClustersView', 'OrgUserClustersView', 'ClusterAllocateView',
     'JobView', 'JobStatusView', 'JobBucketView', 'JobAzureStorageView'

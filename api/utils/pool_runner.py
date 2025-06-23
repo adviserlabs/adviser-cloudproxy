@@ -8,8 +8,8 @@ def run_with_env_to_file_cluster_create(env_vars, output_file, cluster_info):
     logger.info(f"Running with env: {env_vars} to file: {output_file}")
     with open(output_file, "w") as f:
         subprocess.run(
-            ["python3", "api/utils/cluster_create_worker.py", 
-            cluster_info["setup"], cluster_info["work_dir"], 
+            ["python3", "api/utils/cluster_create_worker.py",
+            cluster_info["setup"], cluster_info["work_dir"],
             cluster_info["cloud"], cluster_info["instance_type"],
             cluster_info["region"], cluster_info["cluster_name"]],
             env={**os.environ, **env_vars},

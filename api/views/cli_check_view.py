@@ -21,44 +21,44 @@ class CliCheckView(APIView):
             build_date_str = request.query_params.get('build_date')
             if not build_date_str and hasattr(request, 'data'):
                 build_date_str = request.data.get('build_date')
-            
+
             if not build_date_str:
                 return Response(
-                    "Missing required parameter: build_date", 
+                    "Missing required parameter: build_date",
                     status=status.HTTP_400_BAD_REQUEST
                 )
-            
+
             try:
                 build_date = datetime.fromisoformat(build_date_str.replace('Z', '+00:00'))
             except ValueError:
                 return Response(
-                    "Invalid build_date format. Expected ISO format like '2025-06-13T22:19:30.382Z'", 
+                    "Invalid build_date format. Expected ISO format like '2025-06-13T22:19:30.382Z'",
                     status=status.HTTP_400_BAD_REQUEST
                 )
-            
+
             # Ensure build_date is timezone aware
             if build_date.tzinfo is None:
                 build_date = build_date.replace(tzinfo=timezone.utc)
-            
+
             # Get current time
             current_time = datetime.now(timezone.utc)
-            
+
             # Check if build is older than 30 days
             thirty_days_ago = current_time - timedelta(days=30)
-            
+
             # TODO: Get all builds from s3://adviser-public-bucket and only return outOfDate if there is also a build more recent than the given timestamp.
             if build_date < thirty_days_ago:
                 cli_status = "outOfDate"
             else:
                 cli_status = "upToDate"
-            
+
             return Response({"status": cli_status}, status=status.HTTP_200_OK)
-            
+
         except Exception as e:
             logger.error(f"Error in CliCheckView: {str(e)}")
             logger.error(f"Traceback: {traceback.format_exc()}")
             return Response(
-                f"Internal server error: {str(e)}", 
+                f"Internal server error: {str(e)}",
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 

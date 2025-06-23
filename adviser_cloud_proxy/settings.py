@@ -117,7 +117,7 @@ CORS_ALLOW_HEADERS = [
 ROOT_URLCONF = "adviser_cloud_proxy.urls"
 
 # Auth0 related variables
-AUTH0_ISSUER = os.getenv("ISSUER_BASE_URL")
+AUTH0_ISSUER = os.getenv("ISSUER_BASE_URL", "").rstrip("/")
 AUTH0_AUDIENCE = os.getenv("AUTH0_AUDIENCE")
 AUTH0_CLIENT_ID = os.getenv("AUTH0_ADVISER_WEB_CLIENT_ID")
 AUTH0_CLIENT_SECRET = os.getenv("AUTH0_ADVISER_WEB_CLIENT_SECRET")
@@ -140,6 +140,8 @@ AWS_ORGANIZATION_ACCESS_ROLE = "OrganizationAccountAccessRole"
 
 # SkyPilot settings
 SKYPILOT_MINIMIZE_LOGGING = os.getenv("SKYPILOT_MINIMIZE_LOGGING", "true")
+SKYPILOT_DEBUG = os.getenv("SKYPILOT_DEBUG", "0")
+ADVISER_STREAM_FILTER = os.getenv("ADVISER_STREAM_FILTER", "true").lower() == "true"
 
 # Adviser environment settings
 ADVISER_ENV = os.getenv("ADVISER_ENV", "development")

@@ -27,7 +27,7 @@ class StdoutWrapper:
     def write(self, text):
         sys.stdout.write(text)
         sys.stdout.flush()
-    
+
     def flush(self):
         sys.stdout.flush()
 
@@ -43,10 +43,10 @@ terminate the cluster when the command completes. Output is streamed back to the
 """
 
 def parse_arguments():
-    if len(sys.argv) != 12:
-        print("Usage: python adviser_run_worker.py <run_command> <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <mount> <bucket_name> <clean> <job_id>")
+    if len(sys.argv) != 13:
+        print("Usage: python adviser_run_worker.py <run_command> <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <mount> <bucket_name> <clean> <job_id> <force_new_cluster>")
         sys.exit(1)
-    
+
     run_command = sys.argv[1]
     setup_command = sys.argv[2]
     workdir = sys.argv[3]
@@ -58,16 +58,51 @@ def parse_arguments():
     bucket_name = sys.argv[9]
     clean = sys.argv[10]
     job_id = sys.argv[11]
-    
-    return run_command, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id
+    force_new_cluster = sys.argv[12]
 
-run_command, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id = parse_arguments()
+    return run_command, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster
+
+run_command, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster = parse_arguments()
 clean = True if clean.lower() == "true" else False
+force_new_cluster = force_new_cluster.lower() == "true"
+
 cloud_provider = AWS() if cloud.lower() == "aws" else Azure()
 storage_type = StoreType.S3 if cloud.lower() == "aws" else StoreType.AZURE
-task = Task(setup=setup_command, run=run_command, workdir=workdir)
+# Handle both force_new_cluster and existing cluster cases
+if force_new_cluster:
+    # New cluster: use separate setup and run commands
+    final_setup = setup_command
+    final_run = run_command
+else:
+    # Existing cluster: run_command contains combined command, no separate setup
+    final_setup = ""
+    final_run = run_command
+
+# Add storage mount test to setup command if mount is configured
+# Note: mount may be empty string but we still create storage if bucket_name is provided
+if bucket_name != "":
+    # Use "output" as default if mount is empty, consistent with the view logic
+    actual_mount = mount if mount != "" else "output"
+    storage_test_setup = f"""
+# Create storage mount test file
+mkdir -p ./{actual_mount}
+echo "Storage mount test file created at $(date)" > ./{actual_mount}/Adviser_Output_Directory
+"""
+    # Combine with setup if we have one
+    if final_setup:
+        combined_setup = f"({final_setup}) && ({storage_test_setup})"
+    else:
+        combined_setup = storage_test_setup
+else:
+    combined_setup = final_setup
+
+task = Task(setup=combined_setup, run=final_run, workdir=workdir)
 ACCESS_TOKEN = os.environ.get("ACCESS_TOKEN", "")
-if mount != "" and bucket_name != "":
+
+if bucket_name != "":
+    # Use "output" as default if mount is empty, consistent with the view logic
+    actual_mount = mount if mount != "" else "output"
+
     storage = Storage(name=bucket_name, mode=StorageMode.MOUNT)
     add_store_with_retries(storage, storage_type, region)
     if (cloud.lower() == "azure"):
@@ -79,10 +114,22 @@ if mount != "" and bucket_name != "":
                 print(f"Failed to update job with Azure storage account: {str(e)}")
                 raise Exception("Failed to update job with Azure storage account")
     task.set_storage_mounts({
-            f'~/adviser_workdir/{mount}': storage
-            })  
-task.set_resources(
-    Resources(cloud=cloud_provider, instance_type=instance_type, region=region))
+            f'./{actual_mount}': storage
+            })
+
+task.set_resources(Resources(cloud=cloud_provider, instance_type=instance_type, region=region))
+
+# For existing clusters, clean mount directory on remote cluster first to prevent mount conflicts
+if not force_new_cluster and bucket_name != "":
+    actual_mount = mount if mount != "" else "output"
+    from private_skypilot.sky.execution import exec
+    cleanup_task = Task(run=f"rm -rf ~/sky_workdir/{actual_mount}")
+    cleanup_task.set_resources(Resources(cloud=cloud_provider, instance_type=instance_type, region=region))
+    try:
+        exec(cleanup_task, cluster_name=cluster_name, stream_logs=False)
+    except Exception as e:
+        print(f"Failed to clean remote mount directory: {str(e)} (continuing anyway)")
+
 # Launch the job with streaming enabled
 job_id, handle = launch(task, cluster_name=cluster_name, down=clean, stream_logs=True, _quiet_optimizer=True)
 
@@ -94,7 +141,18 @@ if job_id is None:
 else:
     # Stream logs until job completes
     tail_logs_exit_code = tail_logs(cluster_name=cluster_name, job_id=job_id, follow=True)
-    
+
+    # Allow time for storage sync - files may take 10-15 seconds to appear in cloud buckets
+    # due to SkyPilot's write-back delays (1s) and cache polling intervals (10s)
+    if bucket_name != "":
+        actual_mount = mount if mount != "" else "output"
+        print(f"INFO: Job completed, allowing 15 seconds for storage sync to complete...")
+        print(f"INFO: Cloud Bucket Name: {bucket_name}")
+
+        import time
+        time.sleep(15)
+        print(f"INFO: Storage sync wait period completed")
+
     # Use tail_logs exit code as primary indicator since SkyPilot messaging is inconsistent
     if tail_logs_exit_code == 0:
         os._exit(0)  # Success

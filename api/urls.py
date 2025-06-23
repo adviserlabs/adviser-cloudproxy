@@ -1,7 +1,7 @@
 from django.urls import path
 from .views import (
     ClusterCreateView, ClusterDeleteView, AdviserRunView,
-    AccessKeyView, AzureCredentialView, 
+    AccessKeyView, AzureCredentialView,
     ClusterView, ClusterStatusView, UserClusterView, UserClustersListView,
     OrgClustersView, OrgUserClustersView, ClusterAllocateView,
     JobView, JobStatusView, JobBucketView, JobAzureStorageView
@@ -29,26 +29,26 @@ urlpatterns = [
     path('auth/', AuthCheckView.as_view()),
     path('auth-debug/', AuthDebugView.as_view()),
     path('v1/cli-check/', CliCheckView.as_view()),
-    
+
     # Authentication endpoints
     path('v1/login/', LoginView.as_view()),
     path('v1/refresh-token/', RefreshTokenView.as_view()),
     path('v1/revoke-refresh-token/', RevokeRefreshTokenView.as_view()),
-    
+
     # Cluster endpoints with account activation check - must be defined before the 'users/<str:user_id>' catch-all route
     path('v1/users/clusters/', check_activated_account(UserClustersListView.as_view())),
     path('v1/users/clusters/<int:cluster_id>/', check_activated_account(UserClusterView.as_view())),
     path('v1/users/cluster/allocate/', check_activated_account(ClusterAllocateView.as_view())),
-    
+
     # Job endpoints with account activation check
     path('v1/users/jobs/', check_activated_account(UserJobsView.as_view())),
     path('v1/users/jobs/<int:job_id>/', check_activated_account(UserJobDetailView.as_view())),
-    
+
     # User profile endpoints
     path('v1/user/profile/', UserProfileView.as_view()),
     path('v1/users/', GetUsersView.as_view()),
     path('v1/users/<str:user_id>/', UserProfileByIdView.as_view()),  # This catch-all route must come last
-    
+
     path('v1/access-key/', check_activated_account(AccessKeyView.as_view())),
     path('v1/get-azure-credential/', check_activated_account(AzureCredentialView.as_view())),
     path('v1/clusters/', check_activated_account(ClusterView.as_view())),
@@ -59,13 +59,13 @@ urlpatterns = [
     path('v1/jobs/<int:job_id>/status/', check_activated_account(JobStatusView.as_view())),
     path('v1/jobs/<int:job_id>/bucket/', check_activated_account(JobBucketView.as_view())),
     path('v1/jobs/<int:job_id>/azure-storage/', check_activated_account(JobAzureStorageView.as_view())),
-    
+
     # User invite endpoint with account activation check
     path('v1/invite/', check_activated_account(InviteView.as_view())),
-    
+
     # Payment endpoints with account activation check
     path('v1/payment/org/', check_activated_account(OrganizationPaymentMethodView.as_view())),
-    
+
     # Signup endpoint
     path('v1/signup/', SignupView.as_view()),
 ]

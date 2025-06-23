@@ -6,6 +6,6 @@ class ApiConfig(AppConfig):
     name = "api"
     def ready(self):
         _ = process_pool.executor  # Initialize the global pool
-        
+
         # Import authentication schema to register it
         import api.authentication_schema

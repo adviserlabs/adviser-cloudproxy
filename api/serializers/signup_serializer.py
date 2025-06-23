@@ -4,13 +4,13 @@ import re
 
 class PasswordValidator:
     """Custom password validator that ensures password meets complexity requirements.
-    
+
     Checks all criteria at once and returns all errors in a single validation error.
     """
-    
+
     def __call__(self, value):
         errors = []
-        
+
         if len(value) < 8:
             errors.append("Password must be at least 8 characters long")
         if len(value) > 200:
@@ -27,7 +27,7 @@ class PasswordValidator:
             errors.append("Password must not contain spaces")
         if errors:
             raise serializers.ValidationError(errors)
-            
+
         return value
 
 class SignupRequestSerializer(serializers.Serializer):
@@ -35,13 +35,13 @@ class SignupRequestSerializer(serializers.Serializer):
     name = serializers.CharField(required=True)
     email = serializers.EmailField(required=True, validators=[EmailValidator()])
     password = serializers.CharField(
-        required=True, 
+        required=True,
         write_only=True,
         validators=[PasswordValidator()]
     )
     passwordConfirmation = serializers.CharField(required=True, write_only=True)
     organization = serializers.CharField(required=True)
-    
+
     def validate(self, data):
         """Validate that passwordConfirmation matches password."""
         if data['password'] != data['passwordConfirmation']:

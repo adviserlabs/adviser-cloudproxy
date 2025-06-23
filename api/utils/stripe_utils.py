@@ -6,27 +6,27 @@ logger = LoggerSingleton.get_logger()
 
 class StripeService:
     """Utility service for Stripe payment processing."""
-    
+
     _instance = None
-    
+
     @classmethod
     def get_instance(cls):
         """Returns a singleton instance of StripeService."""
         if cls._instance is None:
             cls._instance = cls()
         return cls._instance
-    
+
     def __init__(self):
         """Initialize the Stripe service with API key from settings."""
         stripe_key = getattr(settings, 'STRIPE_SECRET_KEY', None)
-        
+
         if not stripe_key:
             logger.error("STRIPE_SECRET_KEY not found in settings")
             raise ValueError("STRIPE_SECRET_KEY not found in settings")
-            
+
         stripe.api_key = stripe_key
         logger.debug("Stripe service initialized")
-    
+
     def create_payment_method(self, card_number, exp_month, exp_year, cvc, name, email):
         """Create a new payment method in Stripe."""
         try:
@@ -47,7 +47,7 @@ class StripeService:
         except stripe.error.StripeError as e:
             logger.error(f"Stripe payment method creation failed: {str(e)}")
             raise
-    
+
     def attach_payment_method(self, payment_method_id, customer_id):
         """Attach a payment method to a customer in Stripe."""
         try:
@@ -58,7 +58,7 @@ class StripeService:
         except stripe.error.StripeError as e:
             logger.error(f"Stripe payment method attachment failed: {str(e)}")
             raise
-    
+
     def detach_payment_method(self, payment_method_id):
         """Detach a payment method from a customer in Stripe."""
         try:
@@ -66,7 +66,7 @@ class StripeService:
         except stripe.error.StripeError as e:
             logger.error(f"Stripe payment method detachment failed: {str(e)}")
             raise
-    
+
     def list_payment_methods(self, customer_id, type="card"):
         """List all payment methods for a customer in Stripe."""
         try:
@@ -77,7 +77,7 @@ class StripeService:
         except stripe.error.StripeError as e:
             logger.error(f"Stripe payment method listing failed: {str(e)}")
             raise
-    
+
     def get_customer(self, customer_id):
         """Get a customer from Stripe."""
         try:
@@ -85,7 +85,7 @@ class StripeService:
         except stripe.error.StripeError as e:
             logger.error(f"Stripe customer retrieval failed: {str(e)}")
             raise
-    
+
     def create_customer(self, email, name):
         """Create a new customer in Stripe."""
         try:

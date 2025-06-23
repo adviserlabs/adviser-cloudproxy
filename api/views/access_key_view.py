@@ -18,11 +18,11 @@ logger = LoggerSingleton.get_logger()
 class AccessKeyView(APIView):
     """
     Get AWS credentials for the authenticated user.
-    
+
     Returns temporary AWS credentials that can be used to interact with AWS services.
     """
     permission_classes = [IsAuthenticated]
-    
+
     @extend_schema(
         responses={200: AccessKeyResponseSerializer},
         description="Get AWS credentials for the authenticated user"
@@ -37,11 +37,11 @@ class AccessKeyView(APIView):
             logger.debug(f"Auth content: {request.auth}")
             logger.debug(f"User type: {type(request.user)}")
             logger.debug(f"User content: {request.user}")
-            
+
             # Get user ID from request using helper function
             user_id = get_user_id_from_request(request)
             logger.debug(f"User ID extracted: {user_id}")
-            
+
             aws_credentials = aws_service.get_aws_credentials(user_id)
             serializer = AccessKeyResponseSerializer(aws_credentials)
             return Response(serializer.data)
@@ -50,6 +50,6 @@ class AccessKeyView(APIView):
             logger.error(f"Failed to get AWS credentials: {str(e)}")
             logger.error(f"Traceback: {traceback.format_exc()}")
             return Response(
-                {"error": f"Failed to get AWS credentials: {str(e)}"}, 
+                {"error": f"Failed to get AWS credentials: {str(e)}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )

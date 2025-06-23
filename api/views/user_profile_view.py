@@ -30,7 +30,7 @@ class UserProfileSerializer(serializers.Serializer):
 class UserProfileView(APIView):
     """Get the current user's profile information."""
     permission_classes = [IsAuthenticated]
-    
+
     @extend_schema(
         description="Get the current user's profile information",
         responses={
@@ -41,7 +41,7 @@ class UserProfileView(APIView):
     )
     def get(self, request):
         user_id = request.user.id
-        
+
         try:
             # Fetch user from database
             query = """
@@ -51,12 +51,12 @@ class UserProfileView(APIView):
             JOIN organization o ON u.org_id = o.id
             WHERE u.id = %s
             """
-            
+
             user_data = DatabaseConnection.execute_query(query, (user_id,), fetch_one=True)
-            
+
             if not user_data:
                 return Response({"error": "User not found"}, status=status.HTTP_400_BAD_REQUEST)
-            
+
             # Format the response
             user = {
                 "id": user_data["id"],
@@ -69,9 +69,9 @@ class UserProfileView(APIView):
                 },
                 "status": user_data["status"]
             }
-            
+
             return Response(user, status=status.HTTP_200_OK)
-            
+
         except Exception as e:
             logger.error(f"Error fetching user profile: {str(e)}")
             return Response({"error": "Internal Server Error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -79,7 +79,7 @@ class UserProfileView(APIView):
 class UserProfileByIdView(APIView):
     """Get a user profile by ID within the current organization."""
     permission_classes = [IsAuthenticated]
-    
+
     @extend_schema(
         description="Get profile of a specific user in the current organization",
         parameters=[
@@ -98,21 +98,21 @@ class UserProfileByIdView(APIView):
             curr_user_id = request.user.id
             if user_id == 'clusters':
                 logger.error(f"URL pattern collision: Request for /api/v1/users/clusters/ was incorrectly routed to UserProfileByIdView")
-                return Response({"error": "URL pattern collision: This endpoint does not handle /clusters/ requests"}, 
+                return Response({"error": "URL pattern collision: This endpoint does not handle /clusters/ requests"},
                                status=status.HTTP_404_NOT_FOUND)
-                               
+
             logger.debug(f"Retrieving UserProfileByIdView user_id={user_id}")
-            
+
             query_curr_user = """
             SELECT org_id FROM user WHERE id = %s
             """
             curr_user_data = DatabaseConnection.execute_query(query_curr_user, (curr_user_id,), fetch_one=True)
-            
+
             if not curr_user_data:
                 return Response({"error": "Current user not found"}, status=status.HTTP_400_BAD_REQUEST)
-            
+
             org_id = curr_user_data["org_id"]
-            
+
             # Get the requested user within the same organization
             query = """
             SELECT u.id, u.email, u.name, u.status, u.org_id,
@@ -121,15 +121,15 @@ class UserProfileByIdView(APIView):
             JOIN organization o ON u.org_id = o.id
             WHERE u.id = %s AND u.org_id = %s
             """
-            
+
             user_data = DatabaseConnection.execute_query(query, (user_id, org_id), fetch_one=True)
-            
+
             if not user_data:
                 return Response(
-                    {"error": "User not found. If you know the user exists, they may be in a different Organization."}, 
+                    {"error": "User not found. If you know the user exists, they may be in a different Organization."},
                     status=status.HTTP_404_NOT_FOUND
                 )
-            
+
             # Format the response
             user = {
                 "id": user_data["id"],
@@ -142,9 +142,9 @@ class UserProfileByIdView(APIView):
                 },
                 "status": user_data["status"]
             }
-            
+
             return Response(user, status=status.HTTP_200_OK)
-                
+
         except Exception as e:
             logger.error(f"Error fetching user profile by ID: {str(e)}")
             return Response({"error": "Internal Server Error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -152,7 +152,7 @@ class UserProfileByIdView(APIView):
 class GetUsersView(APIView):
     """Get all users in the current organization."""
     permission_classes = [IsAuthenticated]
-    
+
     @extend_schema(
         description="Get all users in the current organization",
         responses={
@@ -166,17 +166,17 @@ class GetUsersView(APIView):
         try:
             # Get current user's organization
             curr_user_id = request.user.id
-            
+
             query_curr_user = """
             SELECT org_id FROM user WHERE id = %s
             """
             curr_user_data = DatabaseConnection.execute_query(query_curr_user, (curr_user_id,), fetch_one=True)
-            
+
             if not curr_user_data:
                 return Response({"error": "Current user not found"}, status=status.HTTP_400_BAD_REQUEST)
-            
+
             org_id = curr_user_data["org_id"]
-            
+
             # Get all users in the organization
             query = """
             SELECT u.id, u.email, u.name, u.status, u.org_id,
@@ -185,12 +185,12 @@ class GetUsersView(APIView):
             JOIN organization o ON u.org_id = o.id
             WHERE u.org_id = %s
             """
-            
+
             users_data = DatabaseConnection.execute_query(query, (org_id,), fetch_all=True)
-            
+
             if not users_data:
                 return Response({"error": "No users found"}, status=status.HTTP_400_BAD_REQUEST)
-            
+
             # Format the response
             users = [
                 {
@@ -206,9 +206,9 @@ class GetUsersView(APIView):
                 }
                 for user in users_data
             ]
-            
+
             return Response(users, status=status.HTTP_200_OK)
-            
+
         except Exception as e:
             logger.error(f"Error fetching users: {str(e)}")
             return Response({"error": "Internal Server Error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

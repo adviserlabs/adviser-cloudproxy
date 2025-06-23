@@ -58,7 +58,7 @@ class Job(models.Model):
         ('SUCCESS', 'Success'),
         ('FAIL', 'Fail'),
     ]
-    
+
     user = models.ForeignKey('User', models.DO_NOTHING)
     status = models.CharField(max_length=9, choices=STATUS_CHOICES, default='PENDING')
     work_dir = models.CharField(max_length=191)

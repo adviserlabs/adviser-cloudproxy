@@ -4,7 +4,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
 from django.http import StreamingHttpResponse
 from ..serializers import ClusterCreateSerializer
-from ..utils.logger import LoggerSingleton, filter_subprocess_output, filter_subprocess_output_regex
+from ..utils.logger import LoggerSingleton, filter_subprocess_output_regex
 from ..utils.pool_runner import run_with_env_to_file_cluster_create
 from ..utils.file_utils import unzip_and_rename
 from .. import process_pool
@@ -85,7 +85,7 @@ class ClusterCreateView(APIView):
             # Create cluster record in the local database
             # Get instance_count or use default value of 1
             instance_count = cluster_info.get('instance_count', 1)
-            
+
             try:
                 cluster = cluster_service.create_cluster(
                     user_id=user_id,
@@ -141,7 +141,7 @@ class ClusterCreateView(APIView):
                       cluster_info["setup"], cluster_info["work_dir"],
                       cluster_info["cloud"], cluster_info["instance_type"],
                       cluster_info["region"], cluster_name, str(instance_count)]
-                
+
                 # Add storage_size_gib if provided
                 if storage_size_gib is not None:
                     cmd.append(str(storage_size_gib))
@@ -163,8 +163,8 @@ class ClusterCreateView(APIView):
                 Thread(target=monitor_process, daemon=True).start()
 
                 for line in process.stdout:
-                    if filter_subprocess_output(line):
-                        filtered_line = filter_subprocess_output_regex(line)
+                    filtered_line = filter_subprocess_output_regex(line)
+                    if filtered_line.strip():
                         yield f"{filtered_line.strip()}\n"
 
             return StreamingHttpResponse(log_stream(), content_type='text/plain')

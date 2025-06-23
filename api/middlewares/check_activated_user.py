@@ -29,13 +29,13 @@ def check_activated_user(view_func):
             if not user:
                 logger.error(f"checkActivatedUser: User {user_id} not found in database")
                 return JsonResponse({"error": "User not found"}, status=400)
-            
+
             logger.debug(f"checkActivatedUser: Found user {user.email} with status: '{user.status}'")
 
             if user.status == "ACTIVE":
                 logger.debug(f"checkActivatedUser: User {user.email} is already ACTIVE, proceeding")
                 return view_func(request, *args, **kwargs)
-            
+
             logger.debug(f"checkActivatedUser: User {user.email} status is '{user.status}', checking Auth0 email verification")
 
             logger.debug(f"checkActivatedUser: Getting Auth0 management token")
@@ -46,7 +46,7 @@ def check_activated_user(view_func):
 
             email_verified = auth_user.get("email_verified")
             logger.debug(f"checkActivatedUser: Auth0 email_verified status for {user.email}: {email_verified}")
-            
+
             if email_verified:
                 logger.debug(f"checkActivatedUser: Email verified, updating user {user.email} status to ACTIVE")
                 user.status = "ACTIVE"

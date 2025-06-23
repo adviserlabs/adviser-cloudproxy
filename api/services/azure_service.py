@@ -8,10 +8,10 @@ class AzureService:
         # Check if Azure functionality is enabled
         self.is_azure_enabled = os.environ.get("ENABLE_AZURE", "False") != "False"
         self.azure_tenant_id = os.environ.get("AZURE_TENANT_ID", "mock-tenant-id")
-    
+
     def get_azure_credentials(self, user_id):
         """Get Azure credentials for the specified user"""
-        
+
         # If Azure is disabled, return mock credentials
         if not self.is_azure_enabled:
             return {
@@ -20,7 +20,7 @@ class AzureService:
                 "azureTenantId": "mock-tenant-id",
                 "azureSubscriptionId": "mock-subscription-id",
             }
-        
+
         db = next(get_db())
         try:
             # Get the user's organization from the database
@@ -31,10 +31,10 @@ class AzureService:
                 WHERE u.id = :user_id
             """)
             result = db.execute(query, {"user_id": user_id}).fetchone()
-            
+
             if not result:
                 raise Exception("Azure credentials not found for this user/organization")
-            
+
             # Return the Azure credentials
             return {
                 "azureClientId": result[0],
@@ -42,7 +42,7 @@ class AzureService:
                 "azureTenantId": self.azure_tenant_id,
                 "azureSubscriptionId": result[2],
             }
-            
+
         except Exception as e:
             raise Exception(f"Error getting Azure credentials: {str(e)}")
         finally:

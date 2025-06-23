@@ -6,17 +6,55 @@ WORK_DIR_UPLOADS_DIR = "work_dir_uploads"
 
 # AWS Constants
 AWS_REGIONS = [
+    # United States
     "us-east-1", "us-east-2", "us-west-1", "us-west-2",
-    "eu-west-1", "eu-west-2", "eu-west-3", "eu-central-1",
-    "ap-southeast-1", "ap-southeast-2", "ap-northeast-1",
-    "ap-northeast-2", "sa-east-1"
+
+    # Canada
+    "ca-central-1", "ca-west-1",
+
+    # Europe
+    "eu-west-1", "eu-west-2", "eu-west-3", "eu-central-1", "eu-central-2",
+    "eu-north-1", "eu-south-1", "eu-south-2",
+
+    # EMEA (Middle East & Africa)
+    "me-south-1", "me-central-1", "af-south-1",
+
+    # Asia Pacific
+    "ap-southeast-1", "ap-southeast-2", "ap-southeast-3", "ap-southeast-4",
+    "ap-northeast-1", "ap-northeast-2", "ap-northeast-3",
+    "ap-east-1", "ap-south-1", "ap-south-2",
+
+    # South America
+    "sa-east-1"
 ]
 
 # Azure Constants
 AZURE_REGIONS = [
-    "eastus", "eastus2", "westus", "westus2",
-    "centralus", "northcentralus", "southcentralus",
-    "northeurope", "westeurope", "eastasia", "southeastasia"
+    # United States
+    "eastus", "eastus2", "westus", "westus2", "westus3",
+    "centralus", "northcentralus", "southcentralus", "westcentralus",
+
+    # Canada
+    "canadacentral", "canadaeast",
+
+    # Europe
+    "northeurope", "westeurope", "uksouth", "ukwest",
+    "francecentral", "francesouth", "germanywestcentral", "germanynorth",
+    "norwayeast", "norwaywest", "switzerlandnorth", "switzerlandwest",
+    "swedencentral", "swedensouth", "italynorth", "polandcentral",
+
+    # EMEA (Middle East & Africa)
+    "southafricanorth", "southafricawest", "uaenorth", "uaecentral",
+    "qatarcentral", "israelcentral",
+
+    # Asia Pacific
+    "eastasia", "southeastasia", "japaneast", "japanwest",
+    "australiaeast", "australiasoutheast", "australiacentral", "australiacentral2",
+    "koreacentral", "koreasouth", "centralindia", "southindia", "westindia",
+    "jioindiawest", "jioindiacentral",
+
+    # South America
+    "brazilsouth", "brazilsoutheast", "brazilus"
 ]
 
 # Instance Types - TODO: get lists from AWS/Azure dynamically

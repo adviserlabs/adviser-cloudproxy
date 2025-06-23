@@ -6,7 +6,7 @@ from ..utils.constants import WORK_DIR_UPLOADS_DIR
 def unzip_and_rename(zip_file_path: str, cluster_name: str) -> str:
     """
     Unzips the contents of a ZIP file into a directory named {cluster_name}_workdir.
-    
+
     Args:
         zip_file_path (str): Path to the ZIP file
         cluster_name (str): Name used for the final directory

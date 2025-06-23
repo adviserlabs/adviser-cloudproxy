@@ -71,7 +71,7 @@ class AdviserRunSerializer(serializers.Serializer):
         if attrs['force_create']:
             if "cloud" not in attrs or "region" not in attrs or "instance_type" not in attrs or "setup" not in attrs or "zip_file" not in attrs:
                 raise serializers.ValidationError("Cloud, region, instance type, and setup are required when force_create is true.")
-        
+
         if (not attrs['force_create']) and ("cluster_id" not in attrs or attrs['cluster_id'] == ""):
             raise serializers.ValidationError("Cluster ID is required when force_create is false.")
         if "work_dir" not in attrs:

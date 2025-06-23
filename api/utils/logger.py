@@ -56,79 +56,55 @@ class LoggerSingleton:
         return logger
 
 
+def apply_regex_filters(line: str, filter_rules: list) -> str:
+    """
+    Apply regex replacements to a line based on provided filter rules.
+
+    Args:
+        line: A line of text to filter
+        filter_rules: List of (regex_pattern, replacement) tuples
+
+    Returns:
+        The line with regex patterns replaced according to the rules
+    """
+    filtered_line = line
+    for pattern, replacement in filter_rules:
+        filtered_line = re.sub(pattern, replacement, filtered_line)
+
+    return filtered_line
+
+
+# Subprocess output filter rules
+SUBPROCESS_FILTER_RULES = [
+    (r".*?networkx backend defined more than once: nx-loopback.*$", ""),
+    (r".*?backends\.update\(_get_backends\(\"networkx\.backends\"\)\).*$", ""),
+    (r"private_skypilot\.sky\.execution:", ""),
+    (r"-> \~/sky_", "~/adviser_"),
+    (r"sky\.exceptions\.", "adviser.exceptions."),
+    (r"View logs: sky api logs.*$", ""),
+    (r"SkyPilot", "Adviser"),
+    (r"skypilot", "Adviser"),
+    (r"Skypilot", "Adviser"),
+    (r"^DEBUG WORKER: .*$", "")
+]
+
+
 def filter_subprocess_output_regex(line: str) -> str:
     """
-    Remove regex matches from subprocess output lines while preserving the remainder of the line.
-    
+    Apply regex replacements to subprocess output lines.
+
     Args:
         line: A line of subprocess output
-        
+
     Returns:
-        The line with regex matches removed
+        The line with regex patterns replaced according to subprocess filter rules,
+        or the original line if filtering is disabled
     """
-    # List of regex patterns to remove from subprocess output
-    filter_regexes = [
-        r".*?networkx backend defined more than once: nx-loopback.*$",
-        r".*?backends\.update\(_get_backends\(\"networkx\.backends\"\)\).*$",
-        r"private_skypilot\.sky\.execution:",
-        r"-> \~/sky_",
-        r"View logs: sky api logs.*$"
-    ]
-    
-    filtered_line = line
-    for pattern in filter_regexes:
-        filtered_line = re.sub(pattern, "", filtered_line)
-    
-    return filtered_line
+    # Import here to avoid circular imports
+    from django.conf import settings
 
+    # If filtering is disabled, return the line unchanged
+    if not settings.ADVISER_STREAM_FILTER:
+        return line
 
-def filter_subprocess_output(line: str) -> bool:
-    """
-    Filter out unwanted warning messages from subprocess output that streams to clients.
-    Server logs will still contain all messages.
-    
-    Args:
-        line: A line of output from subprocess
-        
-    Returns:
-        True if the line should be kept in client stream, False if it should be filtered out
-    """
-    # List of substrings to filter out from client streams
-    filter_patterns = [
-        """networkx backend defined more than once: nx-loopback""",
-        """backends.update(_get_backends("networkx.backends"))""",
-        #"""<sky-payload>""",
-    ]
-    
-    line_lower = line.lower().strip()
-    for pattern in filter_patterns:
-        if pattern.lower() in line_lower:
-            # Log the filtered line to server logs
-            logger = LoggerSingleton.get_logger()
-            logger.info(f"Skypilot stream line filtered from client: {line.strip()}")
-            return False
-    
-    return True
-
-
-def filter_log_line_regex(line: str) -> str:
-    """
-    Remove regex matches from log lines while preserving the remainder of the line.
-    
-    Args:
-        line: A line of log output
-        
-    Returns:
-        The line with regex matches removed
-    """
-    # List of regex patterns to remove from log lines
-    filter_regexes = [
-        r"private_skypilot\.sky\.execution:",
-        r"View logs: sky api logs.*$"
-    ]
-    
-    filtered_line = line
-    for pattern in filter_regexes:
-        filtered_line = re.sub(pattern, "", filtered_line)
-    
-    return filtered_line
+    return apply_regex_filters(line, SUBPROCESS_FILTER_RULES)
