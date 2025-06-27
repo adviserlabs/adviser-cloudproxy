@@ -4,16 +4,27 @@ import re
 
 class ConditionalFormatter(logging.Formatter):
     def format(self, record):
+        # Get request ID if available
+        request_id_suffix = ""
+        try:
+            # Import here to avoid circular imports
+            from ..middleware import get_current_request_id
+            request_id = get_current_request_id()
+            if request_id:
+                request_id_suffix = f" (req:{request_id})"
+        except ImportError:
+            pass
+
         if record.levelno == logging.DEBUG:
             # Include filename:line for DEBUG
             formatter = logging.Formatter(
-                '%(levelname)s %(asctime)s [%(filename)s:%(lineno)d] %(message)s',
+                f'%(levelname)s %(asctime)s [%(filename)s:%(lineno)d] %(message)s{request_id_suffix}',
                 datefmt='%Y-%m-%d %H:%M:%S'
             )
         else:
             # Exclude filename:line for other levels
             formatter = logging.Formatter(
-                '%(levelname)s %(asctime)s %(message)s',
+                f'%(levelname)s %(asctime)s %(message)s{request_id_suffix}',
                 datefmt='%Y-%m-%d %H:%M:%S'
             )
         return formatter.format(record)

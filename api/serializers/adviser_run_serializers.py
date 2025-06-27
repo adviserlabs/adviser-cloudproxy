@@ -9,7 +9,7 @@ class AdviserRunSerializer(serializers.Serializer):
 
     cluster_id = serializers.CharField(
         required=False,
-        help_text="ID of the cluster to run the job on, if not given, a new cluster will be built"
+        help_text="ID of the cluster to run the job on. If not provided, will try to use an available cluster or create a new one."
     )
 
     run = serializers.CharField(
@@ -17,24 +17,19 @@ class AdviserRunSerializer(serializers.Serializer):
         help_text="Command to run on the cluster (e.g., python train.py)"
     )
 
-    force_create = serializers.BooleanField(
-            required=False,
-            help_text="Create a new cluster for this Run, even if an existing cluster could perform the task"
-    )
-
     cloud = serializers.CharField(
         required=False,
-        help_text="Cloud provider (aws, azure, gcp)"
+        help_text="Cloud provider (aws, azure, gcp). Required when no cluster_id is provided."
     )
 
     region = serializers.CharField(
         required=False,
-        help_text="Cloud provider region (e.g., us-west-2, eastus)"
+        help_text="Cloud provider region (e.g., us-west-2, eastus). Required when no cluster_id is provided."
     )
 
     instance_type = serializers.CharField(
         required=False,
-        help_text="Instance type for the cluster (e.g., p3.2xlarge)"
+        help_text="Instance type for the cluster (e.g., p3.2xlarge). Required when no cluster_id is provided."
     )
 
     work_dir = serializers.CharField(
@@ -52,14 +47,9 @@ class AdviserRunSerializer(serializers.Serializer):
             help_text="Setup command(s) to initialise the cluster before running the Run Job"
     )
 
-    clean = serializers.CharField(
-            required=True,
-            help_text="Clean up the cluster after the run is complete"
-    )
-
     zip_file = serializers.FileField(
             required=False,
-            help_text="Contains a ZIP file of the working directory including simulation code and data from user's local machine"
+            help_text="Contains a ZIP file of the working directory including simulation code and data from user's local machine. Required when creating new clusters."
     )
 
     def validate_cloud(self, value):
@@ -68,18 +58,23 @@ class AdviserRunSerializer(serializers.Serializer):
         return value.lower()
 
     def validate(self, attrs):
-        if attrs['force_create']:
-            if "cloud" not in attrs or "region" not in attrs or "instance_type" not in attrs or "setup" not in attrs or "zip_file" not in attrs:
-                raise serializers.ValidationError("Cloud, region, instance type, and setup are required when force_create is true.")
-
-        if (not attrs['force_create']) and ("cluster_id" not in attrs or attrs['cluster_id'] == ""):
-            raise serializers.ValidationError("Cluster ID is required when force_create is false.")
+        # Set defaults for optional fields
         if "work_dir" not in attrs:
             attrs['work_dir'] = ""
         if "mount" not in attrs:
             attrs['mount'] = ""
         if "setup" not in attrs:
             attrs['setup'] = ""
+            
+        # If no cluster_id is provided, cloud, region, and instance_type are required
+        if not attrs.get('cluster_id'):
+            required_fields = ['cloud', 'region', 'instance_type']
+            missing_fields = [field for field in required_fields if not attrs.get(field)]
+            if missing_fields:
+                raise serializers.ValidationError(
+                    f"When no cluster_id is provided, these fields are required: {', '.join(missing_fields)}"
+                )
+        
         return attrs
     def validate_zip_file(self, value):
         if value is not None and not value.name.endswith('.zip'):

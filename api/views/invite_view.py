@@ -1,7 +1,6 @@
 import json
 import requests
 import secrets
-import string
 from django.conf import settings
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -13,7 +12,7 @@ from django.utils.decorators import method_decorator
 
 from api.middlewares.check_activated_user import check_activated_user
 from ..utils.logger import LoggerSingleton
-from ..utils.db_utils import DatabaseConnection
+from ..models import User, Organization
 from ..serializers.invite_serializer import InviteRequestSerializer, InviteResponseSerializer
 
 logger = LoggerSingleton.get_logger()
@@ -46,21 +45,14 @@ class InviteView(APIView):
         user_id = request.user.id
 
         try:
-            # Check if the user is an admin of the organization
-            query = """
-            SELECT u.id, u.email, u.name, o.id as org_id, o.name as org_name, o.admin_email
-            FROM user u
-            JOIN organization o ON u.org_id = o.id
-            WHERE u.id = %s
-            """
-
-            user_data = DatabaseConnection.execute_query(query, (user_id,), fetch_one=True)
-
-            if not user_data:
+            # Get the user and organization using Django ORM
+            try:
+                user = User.objects.select_related('org').get(id=user_id)
+            except User.DoesNotExist:
                 return Response({"error": "User not found"}, status=status.HTTP_404_NOT_FOUND)
 
             # Check if the user is an admin (admin_email matches user email)
-            if user_data["email"] != user_data["admin_email"]:
+            if user.email != user.org.admin_email:
                 logger.error(f"User {user_id} is not an admin of their organization")
                 return Response(
                     {"error": "Only organization admins can invite new users"},
@@ -68,20 +60,17 @@ class InviteView(APIView):
                 )
 
             # Check if the invited user already exists
-            check_query = """
-            SELECT id FROM user WHERE email = %s
-            """
-            existing_user = DatabaseConnection.execute_query(check_query, (email,), fetch_one=True)
-
-            if existing_user:
+            if User.objects.filter(email=email).exists():
                 return Response(
                     {"error": "A user with this email address already exists"},
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
             # Generate a random password for the new user
-            password_chars = string.ascii_letters + string.digits + string.punctuation
-            random_password = ''.join(secrets.choice(password_chars) for _ in range(16))
+            pwd_letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+            pwd_punct = "!@#$%^*(),./?-_+"
+            pwd_nums = "1234567890"
+            random_password = ''.join(secrets.choice(pwd_letters) for _ in range(12)) + ''.join(secrets.choice(pwd_punct) for _ in range(2)) + ''.join(secrets.choice(pwd_nums) for _ in range(2))
 
             # Create a user in Auth0
             auth0_response = requests.post(
@@ -95,7 +84,7 @@ class InviteView(APIView):
                     "name": name,
                     "connection": "Username-Password-Authentication",
                     "password": random_password,
-                    "email_verified": False
+                    "email_verified": True
                 }
             )
 
@@ -136,18 +125,14 @@ class InviteView(APIView):
                 logger.error(f"Password reset email failed: {reset_response.status_code} - {reset_response.text}")
                 # Continue anyway as the user was created - we can handle this error differently if needed
 
-            # Create user in the database
-            org_id = user_data["org_id"]
-
-            # Insert the new user into the database
-            insert_query = """
-            INSERT INTO user (id, email, name, org_id, status)
-            VALUES (%s, %s, %s, %s, %s)
-            """
-
-            DatabaseConnection.execute_query(
-                insert_query,
-                (new_user_id, email, name, org_id, "PENDING")
+            # Create user in the database using Django ORM
+            User.objects.create(
+                id=new_user_id,
+                email=email,
+                name=name,
+                org=user.org,
+                status="PENDING",
+                roles=[]  # Set default empty roles array
             )
 
             # Return success response
@@ -158,8 +143,8 @@ class InviteView(APIView):
                     "email": email,
                     "name": name,
                     "organization": {
-                        "id": org_id,
-                        "name": user_data["org_name"]
+                        "id": user.org.id,
+                        "name": user.org.name
                     },
                     "status": "PENDING"
                 }

@@ -233,10 +233,8 @@ class LoginView(APIView):
 
             if email_verified:
                 logger.info(f"Email verified during login, updating user {email} status to ACTIVE")
-                # Update user status in database
-                user_obj = User.objects.get(id=user_id)
-                user_obj.status = "ACTIVE"
-                user_obj.save()
+                # Update only the status field to avoid null constraint issues with other fields
+                User.objects.filter(id=user_id).update(status="ACTIVE")
                 logger.info(f"User {email} status updated to ACTIVE in database")
                 return "ACTIVE"
             else:

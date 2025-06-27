@@ -117,20 +117,22 @@ if bucket_name != "":
             f'./{actual_mount}': storage
             })
 
-task.set_resources(Resources(cloud=cloud_provider, instance_type=instance_type, region=region))
+# Only set resources for new clusters, not existing ones
+if force_new_cluster:
+    task.set_resources(Resources(cloud=cloud_provider, instance_type=instance_type, region=region))
 
 # For existing clusters, clean mount directory on remote cluster first to prevent mount conflicts
 if not force_new_cluster and bucket_name != "":
     actual_mount = mount if mount != "" else "output"
     from private_skypilot.sky.execution import exec
     cleanup_task = Task(run=f"rm -rf ~/sky_workdir/{actual_mount}")
-    cleanup_task.set_resources(Resources(cloud=cloud_provider, instance_type=instance_type, region=region))
+    # Don't set resources for cleanup task on existing clusters either
     try:
         exec(cleanup_task, cluster_name=cluster_name, stream_logs=False)
     except Exception as e:
         print(f"Failed to clean remote mount directory: {str(e)} (continuing anyway)")
 
-# Launch the job with streaming enabled
+# Launch the job with SkyPilot's built-in cleanup behavior
 job_id, handle = launch(task, cluster_name=cluster_name, down=clean, stream_logs=True, _quiet_optimizer=True)
 
 # If job_id is None, it means only cluster creation happened (no job submitted)

@@ -201,11 +201,24 @@ def check_activated_account(view_func):
                             aws_session_token=credentials['SessionToken']
                         )
 
-                        # Create IAM user
-                        username = user["name"].split(" ")[0]  # Use first name as username
-                        create_user_response = iam_client.create_user(
-                            UserName=username
-                        )
+                        # Create IAM user with unique username
+                        # Use first name + user ID for readability and uniqueness
+                        # Sanitize to only allowed IAM username characters: alphanumeric + +=,.@_-
+                        import re
+                        first_name = re.sub(r'[^a-zA-Z0-9+=,.@_-]', '', user["name"].split(" ")[0])
+                        clean_user_id = re.sub(r'[^a-zA-Z0-9+=,.@_-]', '', str(user['id']))
+                        username = f"{first_name}-{clean_user_id}"
+                        try:
+                            create_user_response = iam_client.create_user(
+                                UserName=username
+                            )
+                        except ClientError as e:
+                            if e.response['Error']['Code'] == 'EntityAlreadyExists':
+                                logger.warning(f"IAM user {username} already exists in organization")
+                                return JsonResponse({"error": "User with that name in that org already exists"}, status=409)
+                            else:
+                                # Re-raise other AWS errors
+                                raise
 
                         try:
                             # Update user in the database

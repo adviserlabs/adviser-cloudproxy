@@ -67,26 +67,26 @@ def add_store_with_retries(storage, storage_type, region=None):
                                 text=True,
                                 timeout=30
                             )
-                            
+
                             if register_result.returncode == 0:
                                 logger.info("Successfully authenticated Azure CLI with service principal and registered Microsoft.Storage provider")
-                                
+
                                 # For service principal authentication, we need to patch the role assignment
                                 # to avoid the Microsoft Graph /me API call that doesn't work with app auth
                                 try:
                                     from private_skypilot.sky.adaptors import azure as sky_azure
-                                    
+
                                     # Monkey patch the assign_storage_account_iam_role function to skip role assignment
                                     # since service principals should already have the necessary permissions
                                     original_assign_role = sky_azure.assign_storage_account_iam_role
-                                    
+
                                     def patched_assign_role(*args, **kwargs):
                                         logger.info("Skipping storage account IAM role assignment for service principal authentication")
                                         return  # No-op for service principal
-                                    
+
                                     sky_azure.assign_storage_account_iam_role = patched_assign_role
                                     logger.info("Patched Azure role assignment to work with service principal authentication")
-                                    
+
                                 except ImportError as ie:
                                     logger.warning(f"Failed to import SkyPilot Azure module for patching: {str(ie)}")
                                 except Exception as pe:

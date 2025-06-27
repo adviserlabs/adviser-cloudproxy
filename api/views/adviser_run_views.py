@@ -49,8 +49,6 @@ class AdviserRunView(APIView):
                     "work_dir": "/workdir",
                     "mount": "/data",
                     "bucket_name": "my-bucket",
-                    "clean": "true",
-                    "force_create": "true"
                 }
             )
         ]
@@ -61,134 +59,313 @@ class AdviserRunView(APIView):
             logger = LoggerSingleton.get_logger()
             job_run_info = serializer.validated_data
             logger.info(f"Job run info: {job_run_info}")
-            # Get AWS credentials from local service
-            try:
-                user_id = get_user_id_from_request(request)
-                aws_credentials = aws_service.get_aws_credentials(user_id)
-                logger.info(f"AWS credentials: {aws_credentials}")
-            except Exception as e:
-                logger.error(f"Failed to get AWS credentials: {str(e)}")
-                return Response({"error": "Failed to get AWS credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            logger.info(f"Raw request data: {request.data}")  # Debug what client is sending
+            
+            user_id = get_user_id_from_request(request)
+            
+            # Determine cloud provider early to fetch appropriate credentials
+            cloud_provider = None
+            cluster_info = None
+            if "cluster_id" in job_run_info and job_run_info["cluster_id"]:
+                # Get cloud provider from existing cluster
+                try:
+                    cluster_info = cluster_service.get_cluster_by_id(job_run_info['cluster_id'])
+                    cloud_provider = cluster_info['cloud']
+                    logger.info(f"Using existing cluster {job_run_info['cluster_id']} with cloud provider: {cloud_provider}")
+                    
+                    # Override any client-provided cluster configuration when using existing cluster
+                    overridden_fields = []
+                    if 'cloud' in job_run_info and job_run_info['cloud'] != cloud_provider:
+                        overridden_fields.append(f"cloud: '{job_run_info['cloud']}' → '{cloud_provider}'")
+                        job_run_info['cloud'] = cloud_provider
+                    if 'region' in job_run_info and job_run_info['region'] != cluster_info['region']:
+                        overridden_fields.append(f"region: '{job_run_info['region']}' → '{cluster_info['region']}'")
+                        job_run_info['region'] = cluster_info['region']
+                    if 'instance_type' in job_run_info and job_run_info['instance_type'] != cluster_info['instance_type']:
+                        overridden_fields.append(f"instance_type: '{job_run_info['instance_type']}' → '{cluster_info['instance_type']}'")
+                        job_run_info['instance_type'] = cluster_info['instance_type']
+                    # Note: instance_count is not stored in cluster table, so we'll ignore any client-provided value
+                    if 'instance_count' in job_run_info:
+                        overridden_fields.append(f"instance_count: ignoring client value '{job_run_info['instance_count']}'")
+                        del job_run_info['instance_count']  # Remove it entirely
+                    
+                    if overridden_fields:
+                        logger.warning(f"Using existing cluster {job_run_info['cluster_id']} - ignoring client-provided values: {', '.join(overridden_fields)}")
+                        
+                except Exception as e:
+                    logger.error(f"Failed to get cluster info for {job_run_info['cluster_id']}: {str(e)}")
+                    return Response({"message": "Failed to get cluster info", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
+            else:
+                # Use cloud provider from request for new cluster
+                cloud_provider = job_run_info.get('cloud')
+                logger.info(f"Creating new cluster with cloud provider: {cloud_provider}")
 
-            # Get Azure credentials from local service
-            try:
-                azure_credentials = azure_service.get_azure_credentials(user_id)
-            except Exception as e:
-                logger.error(f"Failed to get Azure credentials: {str(e)}")
-                return Response({"error": "Failed to get Azure credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            # Get credentials based on cloud provider
+            aws_credentials = None
+            azure_credentials = None
+            
+            if cloud_provider == 'aws':
+                try:
+                    aws_credentials = aws_service.get_aws_credentials(user_id)
+                    logger.info(f"AWS credentials retrieved for cloud provider: {cloud_provider}")
+                except Exception as e:
+                    logger.error(f"Failed to get AWS credentials: {str(e)}")
+                    return Response({"error": "Failed to get AWS credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            elif cloud_provider == 'azure':
+                try:
+                    azure_credentials = azure_service.get_azure_credentials(user_id)
+                    logger.info(f"Azure credentials retrieved for cloud provider: {cloud_provider}")
+                except Exception as e:
+                    logger.error(f"Failed to get Azure credentials: {str(e)}")
+                    return Response({"error": "Failed to get Azure credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            else:
+                logger.error(f"Unsupported cloud provider: {cloud_provider}")
+                return Response({"error": f"Unsupported cloud provider: {cloud_provider}"}, status=status.HTTP_400_BAD_REQUEST)
 
-            env_vars = {"AWS_ACCESS_KEY_ID": aws_credentials['accessKeyId'],
-                        "AWS_SECRET_ACCESS_KEY": aws_credentials['secretAccessKey'],
-                        "AWS_SESSION_TOKEN": aws_credentials['sessionToken'],
-                        "AZURE_TENANT_ID": azure_credentials['azureTenantId'],
-                        "AZURE_CLIENT_ID": azure_credentials['azureClientId'],
-                        "AZURE_CLIENT_SECRET": azure_credentials['azureClientSecret'],
-                        "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
-                        "AZURE_AUTH_METHOD": "service_principal",  # Force service principal auth
-                        "AZURE_STORAGE_ACCOUNT": azure_credentials.get('storageAccount', ''),
-                        "ARM_TENANT_ID": azure_credentials['azureTenantId'],  # Alternative env var names
-                        "ARM_CLIENT_ID": azure_credentials['azureClientId'],
-                        "ARM_CLIENT_SECRET": azure_credentials['azureClientSecret'],
-                        "ARM_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
-                        "ACCESS_TOKEN": str(request.auth),
-                        "SKYPILOT_MINIMIZE_LOGGING": settings.SKYPILOT_MINIMIZE_LOGGING,
-                        "SKYPILOT_DEBUG": settings.SKYPILOT_DEBUG,
-                        "PYTHONUNBUFFERED": "1",
-                        }
-            def create_worker_stream(worker_cmd, job_id, cluster_id, clean=False):
-                """Create a streaming response for worker execution with status tracking"""
+            # Set environment variables based on cloud provider
+            env_vars = {
+                "ACCESS_TOKEN": str(request.auth),
+                "SKYPILOT_MINIMIZE_LOGGING": settings.SKYPILOT_MINIMIZE_LOGGING,
+                "SKYPILOT_DEBUG": settings.SKYPILOT_DEBUG,
+                "PYTHONUNBUFFERED": "1",
+            }
+            
+            if cloud_provider == 'aws' and aws_credentials:
+                env_vars.update({
+                    "AWS_ACCESS_KEY_ID": aws_credentials['accessKeyId'],
+                    "AWS_SECRET_ACCESS_KEY": aws_credentials['secretAccessKey'],
+                    "AWS_SESSION_TOKEN": aws_credentials['sessionToken'],
+                })
+            elif cloud_provider == 'azure' and azure_credentials:
+                env_vars.update({
+                    "AZURE_TENANT_ID": azure_credentials['azureTenantId'],
+                    "AZURE_CLIENT_ID": azure_credentials['azureClientId'],
+                    "AZURE_CLIENT_SECRET": azure_credentials['azureClientSecret'],
+                    "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
+                    "AZURE_AUTH_METHOD": "service_principal",  # Force service principal auth
+                    "AZURE_STORAGE_ACCOUNT": azure_credentials.get('storageAccount', ''),
+                    "ARM_TENANT_ID": azure_credentials['azureTenantId'],  # Alternative env var names
+                    "ARM_CLIENT_ID": azure_credentials['azureClientId'],
+                    "ARM_CLIENT_SECRET": azure_credentials['azureClientSecret'],
+                    "ARM_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
+                })
+            def create_worker_stream(worker_cmd, job_id, cluster_id, is_new_cluster=False):
+                """Create a streaming response for worker execution with retry logic and status tracking"""
+                import time
+                import re
+                
                 def worker_stream():
-                    process = subprocess.Popen(
-                        worker_cmd,
-                        env={**os.environ, **env_vars},
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.STDOUT,
-                        universal_newlines=True,
-                        bufsize=1
-                    )
-
-                    # Update job status to RUNNING once worker process starts successfully
-                    try:
-                        job_service.update_job_status(job_id, "RUNNING")
-                        logger.info(f"Job status updated to RUNNING for {job_id}")
-                    except Exception as e:
-                        logger.error(f"Failed to update job status to RUNNING for {job_id}: {str(e)}")
-
-                    # Start a thread to monitor process completion
-                    def monitor_process():
-                        exit_code = process.wait()
-                        logger.info(f"Job completed for {job_id} with exit code: {exit_code}")
-
-                        # Update job status based on exit code
-                        if exit_code != 0:
-                            job_status = "FAIL"
-                            logger.info(f"Job failed with exit code {exit_code}")
-                        else:
-                            job_status = "SUCCESS"
-                            logger.info(f"Job succeeded with exit code {exit_code}")
-
-                        logger.info(f"Attempting to update job {job_id} status to {job_status}")
+                    max_retries = 10
+                    retry_count = 0
+                    
+                    while retry_count <= max_retries:
                         try:
-                            result = job_service.update_job_status(job_id, job_status)
-                            logger.info(f"Job status update result for {job_id}: {result}")
-                            logger.info(f"Job status successfully updated to {job_status} for {job_id}")
+                            logger.info(f"Starting worker process (attempt {retry_count + 1}/{max_retries + 1})")
+                            
+                            process = subprocess.Popen(
+                                worker_cmd,
+                                env={**os.environ, **env_vars},
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT,
+                                universal_newlines=True,
+                                bufsize=1
+                            )
 
-                            # Double-check by reading the job back
-                            import time
-                            time.sleep(0.5)  # Brief delay to ensure persistence
-                            try:
-                                from ..utils import get_user_id_from_request
-                                # We don't have user_id here, so let's get job without user validation
-                                from sqlalchemy import text
-                                from ..services.database import get_db
-                                db = next(get_db())
-                                verify_query = text("SELECT status FROM job WHERE id = :job_id")
-                                verify_result = db.execute(verify_query, {"job_id": job_id}).fetchone()
-                                actual_status = verify_result.status if verify_result else "NOT_FOUND"
-                                logger.info(f"VERIFICATION: Job {job_id} actual status in DB: '{actual_status}'")
-                                db.close()
-                            except Exception as verify_error:
-                                logger.error(f"Failed to verify job status: {str(verify_error)}")
+                            # Update job status to RUNNING once worker process starts successfully
+                            if retry_count == 0:  # Only update status on first attempt
+                                try:
+                                    job_service.update_job_status(job_id, "RUNNING")
+                                    logger.info(f"Job status updated to RUNNING for {job_id}")
+                                except Exception as e:
+                                    logger.error(f"Failed to update job status to RUNNING for {job_id}: {str(e)}")
 
+                            # Track output to detect if stream ended prematurely
+                            output_lines = []
+                            process_completed = False
+                            definitive_messages = [
+                                "Launch command completed",
+                                "Job submitted, ID:",
+                                "Storage sync wait period completed",
+                                "Cluster creation completed successfully",
+                                "Task submitted, Job ID:",
+                                "Job completed with exit code"
+                            ]
+                            
+                            # Start a thread to monitor process completion
+                            def monitor_process():
+                                nonlocal process_completed
+                                exit_code = process.wait()
+                                process_completed = True
+                                logger.info(f"Job completed for {job_id} with exit code: {exit_code}")
+
+                                # Update job status based on exit code
+                                if exit_code != 0:
+                                    job_status = "FAIL"
+                                    logger.info(f"Job failed with exit code {exit_code}")
+                                else:
+                                    job_status = "SUCCESS"
+                                    logger.info(f"Job succeeded with exit code {exit_code}")
+
+                                logger.info(f"Attempting to update job {job_id} status to {job_status}")
+                                try:
+                                    result = job_service.update_job_status(job_id, job_status)
+                                    logger.info(f"Job status update result for {job_id}: {result}")
+                                    logger.info(f"Job status successfully updated to {job_status} for {job_id}")
+
+                                    # Double-check by reading the job back
+                                    time.sleep(0.5)  # Brief delay to ensure persistence
+                                    try:
+                                        from ..utils import get_user_id_from_request
+                                        # We don't have user_id here, so let's get job without user validation
+                                        from sqlalchemy import text
+                                        from ..services.database import get_db
+                                        db = next(get_db())
+                                        verify_query = text("SELECT status FROM job WHERE id = :job_id")
+                                        verify_result = db.execute(verify_query, {"job_id": job_id}).fetchone()
+                                        actual_status = verify_result.status if verify_result else "NOT_FOUND"
+                                        logger.info(f"VERIFICATION: Job {job_id} actual status in DB: '{actual_status}'")
+                                        db.close()
+                                    except Exception as verify_error:
+                                        logger.error(f"Failed to verify job status: {str(verify_error)}")
+
+                                except Exception as e:
+                                    logger.error(f"Failed to update job status to {job_status} for {job_id}: {str(e)}")
+                                    logger.error(f"Exception details: {e.__class__.__name__}: {str(e)}")
+                                    import traceback
+                                    logger.error(f"Traceback: {traceback.format_exc()}")
+
+                                # Set cluster status based on whether it's new or existing
+                                if is_new_cluster:
+                                    # New clusters get cleaned up by SkyPilot (down=clean)
+                                    cluster_status = "DELETED"
+                                    logger.info(f"Marking new cluster as DELETED (SkyPilot will handle cleanup)")
+                                else:
+                                    # Existing clusters should be returned to READY status for reuse
+                                    cluster_status = "READY"
+                                    logger.info(f"Returning existing cluster to READY status for reuse")
+
+                                try:
+                                    cluster_service.update_cluster_status(cluster_id, cluster_status)
+                                    logger.info(f"Cluster status updated to {cluster_status} for {cluster_id}")
+                                except Exception as e:
+                                    logger.error(f"Failed to update cluster status to {cluster_status} for {cluster_id}: {str(e)}")
+
+                            Thread(target=monitor_process, daemon=True).start()
+
+                            # Stream output and collect for analysis
+                            for line in process.stdout:
+                                filtered_line = filter_subprocess_output_regex(line)
+                                if filtered_line.strip():
+                                    output_lines.append(filtered_line)
+
+                                    # Replace SkyPilot job ID with Adviser job ID format
+                                    job_id_pattern = r"Job submitted, ID: (\d+)"
+                                    match = re.search(job_id_pattern, filtered_line)
+                                    if match:
+                                        skypilot_job_id = match.group(1)
+                                        filtered_line = re.sub(job_id_pattern, f"Job submitted, ID: Adviser-{job_id}", filtered_line)
+                                        logger.info(f"Replaced SkyPilot job ID {skypilot_job_id} with Adviser-{job_id}")
+
+                                    yield f"{filtered_line.strip()}\n"
+                            
+                            # Check if we got a definitive completion message
+                            output_text = " ".join(output_lines)
+                            has_definitive_message = any(msg in output_text for msg in definitive_messages)
+                            
+                            # Wait a bit for process to complete
+                            time.sleep(2.0)
+                            
+                            if process_completed or has_definitive_message:
+                                logger.info(f"Worker process completed successfully (process_completed={process_completed}, has_definitive_message={has_definitive_message})")
+                                return  # Success - exit retry loop
+                            else:
+                                logger.warning(f"Stream ended without definitive completion message. Output lines: {len(output_lines)}")
+                                logger.warning(f"Last few lines: {output_lines[-5:] if len(output_lines) >= 5 else output_lines}")
+                                
+                                # Check if this was just cluster creation ending early but successfully
+                                if any("Waiting for cluster" in line and "to be UP" in line for line in output_lines):
+                                    logger.info("Detected cluster creation in progress - this might be a premature stream termination")
+                                
+                                # Terminate the process if still running
+                                if process.poll() is None:
+                                    logger.info("Terminating incomplete process")
+                                    process.terminate()
+                                    time.sleep(1.0)
+                                    if process.poll() is None:
+                                        process.kill()
+                                
+                                # Don't retry if we're at max attempts
+                                if retry_count >= max_retries:
+                                    logger.error(f"Max retries ({max_retries}) reached. Giving up.")
+                                    yield f"ERROR: Stream terminated without completion after {max_retries + 1} attempts\n"
+                                    return
+                                
+                                # Calculate exponential backoff delay
+                                delay = 0.5 * (2 ** retry_count)  # 0.5s, 1s, 2s, 4s, 8s, etc.
+                                logger.info(f"Retrying in {delay} seconds (attempt {retry_count + 1}/{max_retries + 1})")
+                                yield f"INFO: Stream ended prematurely, retrying in {delay} seconds...\n"
+                                time.sleep(delay)
+                                retry_count += 1
+                                
                         except Exception as e:
-                            logger.error(f"Failed to update job status to {job_status} for {job_id}: {str(e)}")
-                            logger.error(f"Exception details: {e.__class__.__name__}: {str(e)}")
-                            import traceback
-                            logger.error(f"Traceback: {traceback.format_exc()}")
-
-                        # Update cluster status
-                        if clean:
-                            cluster_status = "DELETED"
-                        else:
-                            cluster_status = "READY"
-
-                        try:
-                            cluster_service.update_cluster_status(cluster_id, cluster_status)
-                            logger.info(f"Cluster status updated to {cluster_status} for {cluster_id}")
-                        except Exception as e:
-                            logger.error(f"Failed to update cluster status to {cluster_status} for {cluster_id}: {str(e)}")
-
-                    Thread(target=monitor_process, daemon=True).start()
-
-                    for line in process.stdout:
-                        filtered_line = filter_subprocess_output_regex(line)
-                        if filtered_line.strip():
-
-                            # Replace SkyPilot job ID with Adviser job ID format
-                            import re
-                            job_id_pattern = r"Job submitted, ID: (\d+)"
-                            match = re.search(job_id_pattern, filtered_line)
-                            if match:
-                                skypilot_job_id = match.group(1)
-                                filtered_line = re.sub(job_id_pattern, f"Job submitted, ID: Adviser-{job_id}", filtered_line)
-                                logger.info(f"Replaced SkyPilot job ID {skypilot_job_id} with Adviser-{job_id}")
-
-                            yield f"{filtered_line.strip()}\n"
+                            logger.error(f"Worker process failed with exception: {str(e)}")
+                            if retry_count >= max_retries:
+                                logger.error(f"Max retries ({max_retries}) reached after exception. Giving up.")
+                                yield f"ERROR: Worker process failed after {max_retries + 1} attempts: {str(e)}\n"
+                                return
+                            
+                            # Calculate exponential backoff delay
+                            delay = 0.5 * (2 ** retry_count)
+                            logger.info(f"Retrying after exception in {delay} seconds (attempt {retry_count + 1}/{max_retries + 1})")
+                            yield f"INFO: Process failed with exception, retrying in {delay} seconds...\n"
+                            time.sleep(delay)
+                            retry_count += 1
 
                 return worker_stream()
 
-            if (job_run_info["force_create"]):
-                logger.info("Force creating cluster")
+            # Determine cluster strategy: specific cluster ID, find available, or create new
+            create_new_cluster = False
+
+            if "cluster_id" in job_run_info and job_run_info["cluster_id"]:
+                # Case 1: Specific cluster ID provided - use that cluster (already retrieved above)
+                logger.info(f"Using specified cluster ID: {job_run_info['cluster_id']}")
+                if cluster_info['status'] != "READY":
+                    logger.error(f"Cluster {job_run_info['cluster_id']} is not ready (status: {cluster_info['status']})")
+                    return Response({"message": f"Cluster {job_run_info['cluster_id']} is not ready", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
+                logger.info(f"Using existing cluster: {cluster_info}")
+            else:
+                # Case 2: No cluster ID - try to find available cluster
+                logger.info("No cluster ID provided, looking for available cluster")
+                try:
+                    # Look for READY clusters for this user with matching specs
+                    available_clusters = cluster_service.get_clusters_for_user(user_id)
+                    suitable_cluster = None
+                    for cluster in available_clusters:
+                        if (cluster['status'] == 'READY' and
+                            cluster['cloud'] == job_run_info['cloud'] and
+                            cluster['region'] == job_run_info['region'] and
+                            cluster['instance_type'] == job_run_info['instance_type']):
+                            suitable_cluster = cluster
+                            break
+
+                    if suitable_cluster:
+                        logger.info(f"Found suitable existing cluster: {suitable_cluster['id']}")
+                        cluster_info = suitable_cluster
+                    else:
+                        # Case 3: No suitable cluster found - create new one
+                        logger.info("No suitable cluster found, creating new cluster")
+                        create_new_cluster = True
+                except Exception as e:
+                    logger.error(f"Error looking for available clusters: {str(e)}")
+                    # Fall back to creating new cluster
+                    create_new_cluster = True
+
+            if create_new_cluster:
+                # Validate that zip_file is provided for new cluster creation
+                if 'zip_file' not in request.FILES:
+                    return Response({"message": "zip_file is required when creating a new cluster", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
+
+                logger.info("Creating new cluster")
                 # Create a cluster in local database with INUSE status
                 try:
                     cluster_info = cluster_service.create_cluster(
@@ -278,18 +455,33 @@ class AdviserRunView(APIView):
                       cluster_info["cloud"], cluster_info["instance_type"],
                       cluster_info["region"], cluster_info["name"],
                       mount_dir, bucket_name,
-                      str(job_run_info["clean"]), str(job_id), "true"]
+                      "true", str(job_id), "true"]
 
                 logger.info(f"DEBUG: Launch worker command: {launch_worker_cmd}")
                 logger.info(f"DEBUG: mount_dir='{mount_dir}', bucket_name='{bucket_name}'")
 
-                return StreamingHttpResponse(
-                    create_worker_stream(launch_worker_cmd, job_id, cluster_info['id'],
-                                       clean=job_run_info["clean"].lower() == "true"),
-                    content_type='text/plain'
-                )
+                # Add headers to prevent premature timeout
+                try:
+                    response = StreamingHttpResponse(
+                        create_worker_stream(launch_worker_cmd, job_id, cluster_info['id'], is_new_cluster=True),
+                        content_type='text/plain'
+                    )
+                    # Prevent proxy/nginx buffering and timeouts
+                    response['Cache-Control'] = 'no-cache, no-transform'
+                    response['X-Accel-Buffering'] = 'no'
+                    return response
+                except Exception as e:
+                    logger.error(f"Failed to create streaming response: {str(e)}")
+                    # Reset cluster status since streaming response failed
+                    try:
+                        cluster_service.update_cluster_status(cluster_info['id'], "DELETED")
+                        logger.info(f"Reset cluster {cluster_info['id']} status to DELETED due to streaming response failure")
+                    except Exception as reset_error:
+                        logger.error(f"Failed to reset cluster status after streaming failure: {str(reset_error)}")
+                    return Response({"message": "Failed to create streaming response", "status": "error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-            # Get cluster info from local database
+            # Unified execution path for both new and existing clusters
+            # Mark cluster as INUSE (for both new and existing clusters)
             try:
                 cluster_info = cluster_service.get_cluster_by_id(job_run_info['cluster_id'])
                 if cluster_info['status'] != "READY":
@@ -323,6 +515,12 @@ class AdviserRunView(APIView):
                 job_id = job["id"]
             except Exception as e:
                 logger.error(f"Failed to create job for {job_run_info['cluster_id']}: {str(e)}")
+                # Reset cluster status back to READY since job creation failed
+                try:
+                    cluster_service.update_cluster_status(job_run_info['cluster_id'], "READY")
+                    logger.info(f"Reset cluster {job_run_info['cluster_id']} status back to READY due to job creation failure")
+                except Exception as reset_error:
+                    logger.error(f"Failed to reset cluster status: {str(reset_error)}")
                 return Response({"message": "Failed to create job", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
 
             # Save the uploaded zip file
@@ -372,8 +570,23 @@ class AdviserRunView(APIView):
                     mount_dir, bucket_name,
                     "false", str(job_id), "false"]
 
-            return StreamingHttpResponse(
-                create_worker_stream(unified_worker_cmd, job_id, cluster_info["id"]),
-                content_type='text/plain'
-            )
+            # Add headers to prevent premature timeout
+            try:
+                response = StreamingHttpResponse(
+                    create_worker_stream(unified_worker_cmd, job_id, cluster_info["id"], is_new_cluster=False),
+                    content_type='text/plain'
+                )
+                # Prevent proxy/nginx buffering and timeouts
+                response['Cache-Control'] = 'no-cache, no-transform'
+                response['X-Accel-Buffering'] = 'no'
+                return response
+            except Exception as e:
+                logger.error(f"Failed to create streaming response: {str(e)}")
+                # Reset cluster status since streaming response failed (existing clusters go back to READY)
+                try:
+                    cluster_service.update_cluster_status(cluster_info["id"], "READY")
+                    logger.info(f"Reset cluster {cluster_info['id']} status to READY due to streaming response failure")
+                except Exception as reset_error:
+                    logger.error(f"Failed to reset cluster status after streaming failure: {str(reset_error)}")
+                return Response({"message": "Failed to create streaming response", "status": "error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
