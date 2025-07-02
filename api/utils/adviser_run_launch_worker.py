@@ -34,7 +34,8 @@ def log_azure_env_vars():
             else:
                 azure_env_vars[key] = value
 
-    print(f"DEBUG: Azure environment variables: {azure_env_vars}")
+    if getattr(settings, 'ADVISER_ENV', 'dev') != 'prod':
+        print(f"DEBUG: Azure environment variables: {azure_env_vars}")
     return azure_env_vars
 
 # Force all SkyPilot output to go to stdout
@@ -86,9 +87,12 @@ run_command, setup_command, workdir, cloud, instance_type, region, cluster_name,
 clean = True if clean.lower() == "true" else False
 force_new_cluster = force_new_cluster.lower() == "true"
 
-# Debug: Log Azure environment variables at startup
-print(f"DEBUG: Worker starting with cloud={cloud}, cluster_name={cluster_name}")
-azure_env_vars = log_azure_env_vars()
+# Debug: Log Azure environment variables at startup (only in non-production)
+if getattr(settings, 'ADVISER_ENV', 'dev') != 'prod':
+    print(f"DEBUG: Worker starting with cloud={cloud}, cluster_name={cluster_name}")
+    azure_env_vars = log_azure_env_vars()
+else:
+    azure_env_vars = {}
 
 cloud_provider = AWS() if cloud.lower() == "aws" else Azure()
 storage_type = StoreType.S3 if cloud.lower() == "aws" else StoreType.AZURE
@@ -127,8 +131,9 @@ if bucket_name != "":
     # Use "output" as default if mount is empty, consistent with the view logic
     actual_mount = mount if mount != "" else "output"
 
-    print(f"DEBUG: About to create storage - bucket_name={bucket_name}, storage_type={storage_type}, region={region}")
-    print(f"DEBUG: Azure env vars before storage creation: {log_azure_env_vars()}")
+    if getattr(settings, 'ADVISER_ENV', 'dev') != 'prod':
+        print(f"DEBUG: About to create storage - bucket_name={bucket_name}, storage_type={storage_type}, region={region}")
+        print(f"DEBUG: Azure env vars before storage creation: {log_azure_env_vars()}")
 
     storage = Storage(name=bucket_name, mode=StorageMode.MOUNT)
     add_store_with_retries(storage, storage_type, region)
