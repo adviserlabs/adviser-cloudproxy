@@ -3,6 +3,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
 from django.http import StreamingHttpResponse
+from django.conf import settings
 from ..serializers import ClusterCreateSerializer
 from ..utils.logger import LoggerSingleton, filter_subprocess_output_regex
 from ..utils.pool_runner import run_with_env_to_file_cluster_create
@@ -45,7 +46,8 @@ class ClusterCreateView(APIView):
                     "setup": "pip install -r requirements.txt",
                     "zip_file": "binary file content",
                     "instance_count": 2,
-                    "storage_size_gib": 512
+                    "storage_size_gib": 512,
+                    "image_id": "ami-0abcdef1234567890"
                 }
             )
         ]
@@ -60,6 +62,13 @@ class ClusterCreateView(APIView):
             # Get AWS credentials from local service
             try:
                 user_id = get_user_id_from_request(request)
+
+                # DEBUG: Log the authenticated user details
+                if settings.DEBUG:
+                    logger.debug(f"CLUSTER_CREATE - Authenticated user_id: {user_id}")
+                    logger.debug(f"CLUSTER_CREATE - JWT token 'sub': {getattr(request.auth, 'payload', {}).get('sub', 'N/A')}")
+                    logger.debug(f"CLUSTER_CREATE - About to lookup credentials for user: {user_id}")
+
                 aws_credentials = aws_service.get_aws_credentials(user_id)
                 logger.info(f"AWS credentials: {aws_credentials}")
             except Exception as e:
@@ -69,6 +78,13 @@ class ClusterCreateView(APIView):
             # Get Azure credentials from local service
             try:
                 azure_credentials = azure_service.get_azure_credentials(user_id)
+
+                # DEBUG: Log the organization and subscription details
+                if settings.DEBUG:
+                    logger.debug(f"CLUSTER_CREATE - Retrieved Azure credentials for user {user_id}")
+                    logger.debug(f"CLUSTER_CREATE - Azure subscription ID: {azure_credentials.get('azureSubscriptionId', 'N/A')}")
+                    logger.debug(f"CLUSTER_CREATE - Azure client ID: {azure_credentials.get('azureClientId', 'N/A')}")
+
             except Exception as e:
                 logger.error(f"Failed to get Azure credentials: {str(e)}")
                 return Response({"error": "Failed to get Azure credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -94,7 +110,8 @@ class ClusterCreateView(APIView):
                     region=cluster_info['region'],
                     setup=cluster_info['setup'],
                     work_dir=cluster_info['work_dir'],
-                    instance_count=instance_count
+                    instance_count=instance_count,
+                    image_id=cluster_info.get('image_id', None)
                 )
                 logger.info(f"Cluster to be created: {cluster}")
                 cluster_id = cluster['id']
@@ -133,10 +150,11 @@ class ClusterCreateView(APIView):
             def log_stream():
                 # Get instance_count or use default value of 1
                 instance_count = cluster_info.get('instance_count', 1)
-                # Get storage_size_gib if provided
+                # Get optional parameters
                 storage_size_gib = cluster_info.get('storage_size_gib', None)
+                image_id = cluster_info.get('image_id', None)
 
-                # Build command with optional storage_size_gib parameter
+                # Build command with optional parameters
                 cmd = ["python3", "-u", "api/utils/cluster_create_worker.py",
                       cluster_info["setup"], cluster_info["work_dir"],
                       cluster_info["cloud"], cluster_info["instance_type"],
@@ -145,6 +163,12 @@ class ClusterCreateView(APIView):
                 # Add storage_size_gib if provided
                 if storage_size_gib is not None:
                     cmd.append(str(storage_size_gib))
+                else:
+                    cmd.append("")  # Placeholder for storage_size_gib
+
+                # Add image_id if provided
+                if image_id is not None:
+                    cmd.append(str(image_id))
 
                 process = subprocess.Popen(
                     cmd,

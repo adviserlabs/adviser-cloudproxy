@@ -10,6 +10,7 @@ from rest_framework.exceptions import ValidationError, AuthenticationFailed, Not
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse, OpenApiExample, inline_serializer
 from rest_framework import serializers
 from ..utils.logger import LoggerSingleton
+from ..utils.common_utils import strip_organization_prefix
 from ..middlewares.check_activated_user import check_activated_user
 
 logger = LoggerSingleton.get_logger()
@@ -113,7 +114,7 @@ class LoginView(APIView):
                 "name": result.name,
                 "status": result.status,
                 "organization": {
-                    "name": result.org_name,
+                    "name": strip_organization_prefix(result.org_name),
                     "stripe_customer_id": result.stripe_customer_id
                 }
             }

@@ -74,17 +74,28 @@ def add_store_with_retries(storage, storage_type, region=None):
                                 # For service principal authentication, we need to patch the role assignment
                                 # to avoid the Microsoft Graph /me API call that doesn't work with app auth
                                 try:
+                                    # Import and patch all potential Azure modules that could call /me endpoint
                                     from private_skypilot.sky.adaptors import azure as sky_azure
+                                    from private_skypilot.sky import cloud_stores
 
                                     # Monkey patch the assign_storage_account_iam_role function to skip role assignment
                                     # since service principals should already have the necessary permissions
                                     original_assign_role = sky_azure.assign_storage_account_iam_role
 
                                     def patched_assign_role(*args, **kwargs):
-                                        logger.info("Skipping storage account IAM role assignment for service principal authentication")
+                                        logger.info("DEBUG: Skipping storage account IAM role assignment for service principal authentication")
+                                        logger.info(f"DEBUG: assign_storage_account_iam_role called with args={args}, kwargs={kwargs}")
                                         return  # No-op for service principal
 
+                                    # Apply patch to both the module and any cached references
                                     sky_azure.assign_storage_account_iam_role = patched_assign_role
+
+                                    # Also try to patch it in cloud_stores module if imported
+                                    if hasattr(cloud_stores, 'azure'):
+                                        if hasattr(cloud_stores.azure, 'assign_storage_account_iam_role'):
+                                            cloud_stores.azure.assign_storage_account_iam_role = patched_assign_role
+                                            logger.info("DEBUG: Also patched cloud_stores.azure.assign_storage_account_iam_role")
+
                                     logger.info("Patched Azure role assignment to work with service principal authentication")
 
                                 except ImportError as ie:

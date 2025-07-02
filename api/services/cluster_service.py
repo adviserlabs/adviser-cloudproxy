@@ -8,7 +8,7 @@ class ClusterService:
     def __init__(self):
         pass
 
-    def create_cluster(self, user_id, cloud, instance_type, region, setup, work_dir, status="PENDING", instance_count=1):
+    def create_cluster(self, user_id, cloud, instance_type, region, setup, work_dir, status="PENDING", instance_count=1, image_id=None):
         """Create a new cluster in the database"""
         db = next(get_db())
         try:
@@ -25,10 +25,10 @@ class ClusterService:
             insert_query = text("""
                 INSERT INTO cluster (
                     name, cloud, org_id, status, work_dir, setup, user_id,
-                    instance_type, region, instance_count, created_at, deleted_at
+                    instance_type, region, instance_count, image_id, created_at, deleted_at
                 ) VALUES (
                     '', :cloud, :org_id, :status, :work_dir, :setup, :user_id,
-                    :instance_type, :region, :instance_count, NOW(), NULL
+                    :instance_type, :region, :instance_count, :image_id, NOW(), NULL
                 )
             """)
             result = db.execute(insert_query, {
@@ -40,7 +40,8 @@ class ClusterService:
                 "user_id": user_id,
                 "instance_type": instance_type,
                 "region": region,
-                "instance_count": instance_count
+                "instance_count": instance_count,
+                "image_id": image_id
             })
             cluster_id = result.lastrowid
 
@@ -71,6 +72,7 @@ class ClusterService:
                 "instance_type": cluster.instance_type,
                 "region": cluster.region,
                 "instance_count": cluster.instance_count,
+                "image_id": cluster.image_id,
                 "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
                 "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
             }
@@ -155,6 +157,7 @@ class ClusterService:
                 "instance_type": cluster.instance_type,
                 "region": cluster.region,
                 "instance_count": cluster.instance_count,
+                "image_id": cluster.image_id,
                 "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
                 "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
             }
@@ -193,6 +196,7 @@ class ClusterService:
                     "instance_type": cluster.instance_type,
                     "region": cluster.region,
                     "instance_count": cluster.instance_count,
+                    "image_id": cluster.image_id,
                     "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
                     "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
                 }
@@ -249,6 +253,7 @@ class ClusterService:
                     "instance_type": cluster.instance_type,
                     "region": cluster.region,
                     "instance_count": cluster.instance_count,
+                    "image_id": cluster.image_id,
                     "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
                     "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
                 }
@@ -319,6 +324,7 @@ class ClusterService:
                     "instance_type": cluster.instance_type,
                     "region": cluster.region,
                     "instance_count": cluster.instance_count,
+                    "image_id": cluster.image_id,
                     "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
                     "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
                 }
@@ -370,6 +376,7 @@ class ClusterService:
                 "instance_type": cluster.instance_type,
                 "region": cluster.region,
                 "instance_count": cluster.instance_count,
+                "image_id": cluster.image_id,
                 "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
                 "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
             }
@@ -379,6 +386,57 @@ class ClusterService:
         except Exception as e:
             db.rollback()
             raise Exception(f"Error allocating cluster: {str(e)}")
+        finally:
+            db.close()
+
+    def get_cluster_by_id_for_org(self, cluster_id, user_id):
+        """Get cluster by ID if it belongs to the user's organization"""
+        db = next(get_db())
+        try:
+            # Get user's org_id
+            user_query = text("SELECT org_id FROM user WHERE id = :user_id")
+            user_result = db.execute(user_query, {"user_id": user_id}).fetchone()
+            
+            if not user_result:
+                raise Exception("User not found")
+            
+            org_id = user_result[0]
+            
+            # Get cluster by ID and org_id
+            query = text("""
+                SELECT * FROM cluster
+                WHERE id = :cluster_id AND org_id = :org_id
+            """)
+            cluster = db.execute(query, {
+                "cluster_id": cluster_id,
+                "org_id": org_id
+            }).fetchone()
+            
+            if not cluster:
+                raise Exception(f"Cluster not found with ID: {cluster_id}")
+            
+            # Convert to dict for easier serialization
+            cluster_dict = {
+                "id": cluster.id,
+                "name": cluster.name,
+                "cloud": cluster.cloud,
+                "org_id": cluster.org_id,
+                "status": cluster.status,
+                "work_dir": cluster.work_dir,
+                "setup": cluster.setup,
+                "user_id": cluster.user_id,
+                "instance_type": cluster.instance_type,
+                "region": cluster.region,
+                "instance_count": cluster.instance_count,
+                "image_id": cluster.image_id,
+                "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
+                "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
+            }
+            
+            return cluster_dict
+            
+        except Exception as e:
+            raise Exception(f"Error getting cluster: {str(e)}")
         finally:
             db.close()
 

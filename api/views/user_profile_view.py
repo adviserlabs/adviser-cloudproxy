@@ -10,6 +10,7 @@ from rest_framework.exceptions import ValidationError, NotFound
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse
 from ..utils.logger import LoggerSingleton
 from ..utils.db_utils import DatabaseConnection
+from ..utils.common_utils import strip_organization_prefix
 from ..middlewares.check_activated_user import check_activated_user
 from django.utils.decorators import method_decorator
 
@@ -63,7 +64,7 @@ class UserProfileView(APIView):
                 "email": user_data["email"],
                 "name": user_data["name"],
                 "organization": {
-                    "name": user_data["org_name"],
+                    "name": strip_organization_prefix(user_data["org_name"]),
                     "stripe_customer_id": user_data["stripe_customer_id"],
                     "admin_email": user_data["admin_email"]
                 },
@@ -136,7 +137,7 @@ class UserProfileByIdView(APIView):
                 "email": user_data["email"],
                 "name": user_data["name"],
                 "organization": {
-                    "name": user_data["org_name"],
+                    "name": strip_organization_prefix(user_data["org_name"]),
                     "stripe_customer_id": user_data["stripe_customer_id"],
                     "admin_email": user_data["admin_email"]
                 },
@@ -198,7 +199,7 @@ class GetUsersView(APIView):
                     "email": user["email"],
                     "name": user["name"],
                     "organization": {
-                        "name": user["org_name"],
+                        "name": strip_organization_prefix(user["org_name"]),
                         "stripe_customer_id": user["stripe_customer_id"],
                         "admin_email": user["admin_email"]
                     },

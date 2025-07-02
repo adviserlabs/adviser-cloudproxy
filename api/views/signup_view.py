@@ -14,6 +14,7 @@ from rest_framework.exceptions import ValidationError
 from drf_spectacular.utils import extend_schema, OpenApiResponse
 from ..utils.logger import LoggerSingleton
 from ..utils.db_utils import DatabaseConnection
+from ..utils.common_utils import strip_organization_prefix
 from ..utils.aws_utils import aws_account_manager
 from ..utils.azure_utils import azure_subscription_manager
 from ..serializers.signup_serializer import (
@@ -456,7 +457,7 @@ class SignupView(APIView):
                 "name": user_name,
                 "status": user_status,
                 "organization": {
-                    "name": prefixed_org_name,
+                    "name": strip_organization_prefix(prefixed_org_name),
                     "stripe_customer_id": stripe_customer.id if stripe_customer else None,
                     "admin_email": user_email
                 }

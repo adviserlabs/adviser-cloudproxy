@@ -44,11 +44,11 @@ class AdviserRunView(APIView):
                     "region": "us-west-2",
                     "instance_type": "p3.2xlarge",
                     "setup": "pip check",
-                    "run_command": "python train.py",
+                    "run": "python train.py",
                     "zip_file": "binary file content",
                     "work_dir": "/workdir",
                     "mount": "/data",
-                    "bucket_name": "my-bucket",
+                    "image_id": "ami-0abcdef1234567890"
                 }
             )
         ]
@@ -60,9 +60,9 @@ class AdviserRunView(APIView):
             job_run_info = serializer.validated_data
             logger.info(f"Job run info: {job_run_info}")
             logger.info(f"Raw request data: {request.data}")  # Debug what client is sending
-            
+
             user_id = get_user_id_from_request(request)
-            
+
             # Determine cloud provider early to fetch appropriate credentials
             cloud_provider = None
             cluster_info = None
@@ -72,7 +72,7 @@ class AdviserRunView(APIView):
                     cluster_info = cluster_service.get_cluster_by_id(job_run_info['cluster_id'])
                     cloud_provider = cluster_info['cloud']
                     logger.info(f"Using existing cluster {job_run_info['cluster_id']} with cloud provider: {cloud_provider}")
-                    
+
                     # Override any client-provided cluster configuration when using existing cluster
                     overridden_fields = []
                     if 'cloud' in job_run_info and job_run_info['cloud'] != cloud_provider:
@@ -88,10 +88,10 @@ class AdviserRunView(APIView):
                     if 'instance_count' in job_run_info:
                         overridden_fields.append(f"instance_count: ignoring client value '{job_run_info['instance_count']}'")
                         del job_run_info['instance_count']  # Remove it entirely
-                    
+
                     if overridden_fields:
                         logger.warning(f"Using existing cluster {job_run_info['cluster_id']} - ignoring client-provided values: {', '.join(overridden_fields)}")
-                        
+
                 except Exception as e:
                     logger.error(f"Failed to get cluster info for {job_run_info['cluster_id']}: {str(e)}")
                     return Response({"message": "Failed to get cluster info", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
@@ -103,7 +103,7 @@ class AdviserRunView(APIView):
             # Get credentials based on cloud provider
             aws_credentials = None
             azure_credentials = None
-            
+
             if cloud_provider == 'aws':
                 try:
                     aws_credentials = aws_service.get_aws_credentials(user_id)
@@ -129,7 +129,7 @@ class AdviserRunView(APIView):
                 "SKYPILOT_DEBUG": settings.SKYPILOT_DEBUG,
                 "PYTHONUNBUFFERED": "1",
             }
-            
+
             if cloud_provider == 'aws' and aws_credentials:
                 env_vars.update({
                     "AWS_ACCESS_KEY_ID": aws_credentials['accessKeyId'],
@@ -153,15 +153,15 @@ class AdviserRunView(APIView):
                 """Create a streaming response for worker execution with retry logic and status tracking"""
                 import time
                 import re
-                
+
                 def worker_stream():
                     max_retries = 10
                     retry_count = 0
-                    
+
                     while retry_count <= max_retries:
                         try:
                             logger.info(f"Starting worker process (attempt {retry_count + 1}/{max_retries + 1})")
-                            
+
                             process = subprocess.Popen(
                                 worker_cmd,
                                 env={**os.environ, **env_vars},
@@ -190,7 +190,7 @@ class AdviserRunView(APIView):
                                 "Task submitted, Job ID:",
                                 "Job completed with exit code"
                             ]
-                            
+
                             # Start a thread to monitor process completion
                             def monitor_process():
                                 nonlocal process_completed
@@ -267,25 +267,25 @@ class AdviserRunView(APIView):
                                         logger.info(f"Replaced SkyPilot job ID {skypilot_job_id} with Adviser-{job_id}")
 
                                     yield f"{filtered_line.strip()}\n"
-                            
+
                             # Check if we got a definitive completion message
                             output_text = " ".join(output_lines)
                             has_definitive_message = any(msg in output_text for msg in definitive_messages)
-                            
+
                             # Wait a bit for process to complete
                             time.sleep(2.0)
-                            
+
                             if process_completed or has_definitive_message:
                                 logger.info(f"Worker process completed successfully (process_completed={process_completed}, has_definitive_message={has_definitive_message})")
                                 return  # Success - exit retry loop
                             else:
                                 logger.warning(f"Stream ended without definitive completion message. Output lines: {len(output_lines)}")
                                 logger.warning(f"Last few lines: {output_lines[-5:] if len(output_lines) >= 5 else output_lines}")
-                                
+
                                 # Check if this was just cluster creation ending early but successfully
                                 if any("Waiting for cluster" in line and "to be UP" in line for line in output_lines):
                                     logger.info("Detected cluster creation in progress - this might be a premature stream termination")
-                                
+
                                 # Terminate the process if still running
                                 if process.poll() is None:
                                     logger.info("Terminating incomplete process")
@@ -293,27 +293,27 @@ class AdviserRunView(APIView):
                                     time.sleep(1.0)
                                     if process.poll() is None:
                                         process.kill()
-                                
+
                                 # Don't retry if we're at max attempts
                                 if retry_count >= max_retries:
                                     logger.error(f"Max retries ({max_retries}) reached. Giving up.")
                                     yield f"ERROR: Stream terminated without completion after {max_retries + 1} attempts\n"
                                     return
-                                
+
                                 # Calculate exponential backoff delay
                                 delay = 0.5 * (2 ** retry_count)  # 0.5s, 1s, 2s, 4s, 8s, etc.
                                 logger.info(f"Retrying in {delay} seconds (attempt {retry_count + 1}/{max_retries + 1})")
                                 yield f"INFO: Stream ended prematurely, retrying in {delay} seconds...\n"
                                 time.sleep(delay)
                                 retry_count += 1
-                                
+
                         except Exception as e:
                             logger.error(f"Worker process failed with exception: {str(e)}")
                             if retry_count >= max_retries:
                                 logger.error(f"Max retries ({max_retries}) reached after exception. Giving up.")
                                 yield f"ERROR: Worker process failed after {max_retries + 1} attempts: {str(e)}\n"
                                 return
-                            
+
                             # Calculate exponential backoff delay
                             delay = 0.5 * (2 ** retry_count)
                             logger.info(f"Retrying after exception in {delay} seconds (attempt {retry_count + 1}/{max_retries + 1})")
@@ -436,6 +436,10 @@ class AdviserRunView(APIView):
 
                 logger.info(f"DEBUG: Mount configuration - job_run_info['mount']: '{job_run_info['mount']}', mount_dir: '{mount_dir}'")
 
+                # Implement output directory algorithm: use output_dir-{jobid} pattern
+                user_provided_output_dir_symlinked_to_real = mount_dir if mount_dir else "output"
+                
+                # Keep original bucket naming - only change the mount directory
                 if cluster_info["cloud"] == "aws":
                     bucket_name = f"adviser-{aws_credentials['accessKeyId']}-c{cluster_id}-j{job_id}".lower()
                 elif cluster_info["cloud"] == "azure":
@@ -448,14 +452,36 @@ class AdviserRunView(APIView):
                 except Exception as e:
                     logger.error(f"Failed to update bucket name for job {job_id}: {str(e)}")
 
+                # Implement output directory algorithm: modify setup and run commands
+                
+                # 1. Modify setup to create symlink: output_dir -> output_dir-{jobid}
+                original_setup = job_run_info["setup"] or ""
+                skypilot_mount_dir = f"{user_provided_output_dir_symlinked_to_real}-{job_id}"  # This is what Skypilot will mount to
+                symlink_setup = f"ln -sf {skypilot_mount_dir} {user_provided_output_dir_symlinked_to_real}"
+                
+                if original_setup:
+                    modified_setup = f"({original_setup}); ({symlink_setup})"
+                else:
+                    modified_setup = symlink_setup
+                
+                # 2. Modify run command to cleanup symlink after job completes
+                original_run = job_run_info["run"]
+                modified_run = f"({original_run}); rm -rf {user_provided_output_dir_symlinked_to_real}"
+                
+                logger.info(f"OUTPUT_DIR_ALGORITHM: User requested dir: '{user_provided_output_dir_symlinked_to_real}', Skypilot mount dir: '{skypilot_mount_dir}', Bucket: '{bucket_name}'")
+                
                 # Stream output from unified worker (force new cluster)
                 launch_worker_cmd = ["python3", "-u", "api/utils/adviser_run_launch_worker.py",
-                      job_run_info["run"], job_run_info["setup"],
+                      modified_run, modified_setup,
                       job_run_info["work_dir"],
                       cluster_info["cloud"], cluster_info["instance_type"],
                       cluster_info["region"], cluster_info["name"],
-                      mount_dir, bucket_name,
+                      skypilot_mount_dir, bucket_name,
                       "true", str(job_id), "true"]
+                
+                # Add image_id if provided for new cluster creation
+                if job_run_info.get('image_id'):
+                    launch_worker_cmd.append(job_run_info['image_id'])
 
                 logger.info(f"DEBUG: Launch worker command: {launch_worker_cmd}")
                 logger.info(f"DEBUG: mount_dir='{mount_dir}', bucket_name='{bucket_name}'")
@@ -547,6 +573,10 @@ class AdviserRunView(APIView):
                 logger.info(f"Cleaned mount directory {mount_path_in_workdir} to prevent mount conflicts")
             logger.info(f"DEBUG: Mount configuration (exec) - job_run_info['mount']: '{job_run_info['mount']}', mount_dir: '{mount_dir}'")
 
+            # Implement output directory algorithm: use output_dir-{jobid} pattern
+            user_provided_output_dir_symlinked_to_real = mount_dir
+            
+            # Keep original bucket naming - only change the mount directory
             if cluster_info["cloud"] == "aws":
                 bucket_name = f"adviser-{aws_credentials['accessKeyId']}-c{job_run_info['cluster_id']}-j{job_id}".lower()
             elif cluster_info["cloud"] == "azure":
@@ -560,15 +590,27 @@ class AdviserRunView(APIView):
             except Exception as e:
                 logger.error(f"Failed to update bucket name for job {job_id}: {str(e)}")
 
+            # Implement output directory algorithm: modify setup and run commands
+            skypilot_mount_dir = f"{user_provided_output_dir_symlinked_to_real}-{job_id}"  # This is what Skypilot will mount to
+            symlink_setup = f"ln -sf {skypilot_mount_dir} {user_provided_output_dir_symlinked_to_real}"
+            cleanup_run = f"rm -rf {user_provided_output_dir_symlinked_to_real}"
+            
+            logger.info(f"OUTPUT_DIR_ALGORITHM: User requested dir: '{user_provided_output_dir_symlinked_to_real}', Skypilot mount dir: '{skypilot_mount_dir}', Bucket: '{bucket_name}'")
+            
             # Stream output from unified worker (use existing cluster)
-            # Combine setup and run commands using bash subshells
-            setup_and_run_cmd = f"( {job_run_info['setup']} ) && ( {job_run_info['run']} )"
+            # Combine setup, symlink creation, run commands, and cleanup using bash subshells
+            if job_run_info['setup'] and job_run_info['setup'].strip():
+                setup_and_run_cmd = f"( {job_run_info['setup']} ); ( {symlink_setup} ) && ( {job_run_info['run']} ); {cleanup_run}"
+            else:
+                setup_and_run_cmd = f"( {symlink_setup} ) && ( {job_run_info['run']} ); {cleanup_run}"
             unified_worker_cmd = ["python3", "-u", "api/utils/adviser_run_launch_worker.py",
                     setup_and_run_cmd, "", job_run_info["work_dir"],
                     cluster_info["cloud"], cluster_info["instance_type"],
                     cluster_info["region"], cluster_info["name"],
-                    mount_dir, bucket_name,
+                    skypilot_mount_dir, bucket_name,
                     "false", str(job_id), "false"]
+            
+            # Note: image_id is not passed for existing clusters since the cluster's image is already determined
 
             # Add headers to prevent premature timeout
             try:

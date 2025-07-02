@@ -22,6 +22,21 @@ from api.services import job_service
 
 logger = logging.getLogger(__name__)
 
+# Debug: Log all Azure-related environment variables
+def log_azure_env_vars():
+    """Log all Azure and ARM environment variables for debugging"""
+    azure_env_vars = {}
+    for key, value in os.environ.items():
+        if key.startswith(('AZURE_', 'ARM_')):
+            # Mask sensitive values
+            if any(sensitive in key.lower() for sensitive in ['secret', 'password', 'key', 'token']):
+                azure_env_vars[key] = '***MASKED***'
+            else:
+                azure_env_vars[key] = value
+
+    print(f"DEBUG: Azure environment variables: {azure_env_vars}")
+    return azure_env_vars
+
 # Force all SkyPilot output to go to stdout
 class StdoutWrapper:
     def write(self, text):
@@ -43,8 +58,8 @@ terminate the cluster when the command completes. Output is streamed back to the
 """
 
 def parse_arguments():
-    if len(sys.argv) != 13:
-        print("Usage: python adviser_run_worker.py <run_command> <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <mount> <bucket_name> <clean> <job_id> <force_new_cluster>")
+    if len(sys.argv) not in [13, 14]:
+        print("Usage: python adviser_run_worker.py <run_command> <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <mount> <bucket_name> <clean> <job_id> <force_new_cluster> [image_id]")
         sys.exit(1)
 
     run_command = sys.argv[1]
@@ -59,12 +74,21 @@ def parse_arguments():
     clean = sys.argv[10]
     job_id = sys.argv[11]
     force_new_cluster = sys.argv[12]
+    
+    # Optional image_id parameter
+    image_id = None
+    if len(sys.argv) == 14 and sys.argv[13] != "":
+        image_id = sys.argv[13]
 
-    return run_command, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster
+    return run_command, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster, image_id
 
-run_command, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster = parse_arguments()
+run_command, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster, image_id = parse_arguments()
 clean = True if clean.lower() == "true" else False
 force_new_cluster = force_new_cluster.lower() == "true"
+
+# Debug: Log Azure environment variables at startup
+print(f"DEBUG: Worker starting with cloud={cloud}, cluster_name={cluster_name}")
+azure_env_vars = log_azure_env_vars()
 
 cloud_provider = AWS() if cloud.lower() == "aws" else Azure()
 storage_type = StoreType.S3 if cloud.lower() == "aws" else StoreType.AZURE
@@ -103,6 +127,9 @@ if bucket_name != "":
     # Use "output" as default if mount is empty, consistent with the view logic
     actual_mount = mount if mount != "" else "output"
 
+    print(f"DEBUG: About to create storage - bucket_name={bucket_name}, storage_type={storage_type}, region={region}")
+    print(f"DEBUG: Azure env vars before storage creation: {log_azure_env_vars()}")
+
     storage = Storage(name=bucket_name, mode=StorageMode.MOUNT)
     add_store_with_retries(storage, storage_type, region)
     if (cloud.lower() == "azure"):
@@ -119,7 +146,17 @@ if bucket_name != "":
 
 # Only set resources for new clusters, not existing ones
 if force_new_cluster:
-    task.set_resources(Resources(cloud=cloud_provider, instance_type=instance_type, region=region))
+    resource_kwargs = {
+        'cloud': cloud_provider,
+        'instance_type': instance_type,
+        'region': region
+    }
+    
+    if image_id is not None:
+        resource_kwargs['image_id'] = image_id
+        print(f"Using custom AMI for job: {image_id} (for ARM64 instances)", flush=True)
+    
+    task.set_resources(Resources(**resource_kwargs))
 
 # For existing clusters, clean mount directory on remote cluster first to prevent mount conflicts
 if not force_new_cluster and bucket_name != "":

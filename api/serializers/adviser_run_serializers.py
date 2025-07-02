@@ -52,6 +52,11 @@ class AdviserRunSerializer(serializers.Serializer):
             help_text="Contains a ZIP file of the working directory including simulation code and data from user's local machine. Required when creating new clusters."
     )
 
+    image_id = serializers.CharField(
+        required=False,
+        help_text="Custom AMI ID for ARM64 instances (e.g., ami-12345678). If not specified, Skypilot will auto-select x86_64 AMI. Only used when creating new clusters."
+    )
+
     def validate_cloud(self, value):
         if value.lower() not in ["aws", "azure"]:
             raise serializers.ValidationError("Sorry, we only support AWS and Azure for now.")
@@ -65,7 +70,7 @@ class AdviserRunSerializer(serializers.Serializer):
             attrs['mount'] = ""
         if "setup" not in attrs:
             attrs['setup'] = ""
-            
+
         # If no cluster_id is provided, cloud, region, and instance_type are required
         if not attrs.get('cluster_id'):
             required_fields = ['cloud', 'region', 'instance_type']
@@ -74,7 +79,7 @@ class AdviserRunSerializer(serializers.Serializer):
                 raise serializers.ValidationError(
                     f"When no cluster_id is provided, these fields are required: {', '.join(missing_fields)}"
                 )
-        
+
         return attrs
     def validate_zip_file(self, value):
         if value is not None and not value.name.endswith('.zip'):

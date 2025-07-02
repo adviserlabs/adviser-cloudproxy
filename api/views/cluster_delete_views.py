@@ -65,9 +65,9 @@ class ClusterDeleteView(APIView):
                         "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
                         }
 
-            # Get cluster info from local database
+            # Get cluster info from local database (organization-level access)
             try:
-                cluster_info = cluster_service.get_cluster_by_id(cluster_id, user_id)
+                cluster_info = cluster_service.get_cluster_by_id_for_org(cluster_id, user_id)
                 logger.info(f"Cluster info: {cluster_info}")
             except Exception as e:
                 logger.error(f"Failed to get cluster info for {cluster_id}: {str(e)}")

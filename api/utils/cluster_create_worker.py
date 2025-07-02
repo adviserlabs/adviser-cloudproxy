@@ -9,10 +9,24 @@ sys.path.append(grandparent_dir)
 from private_skypilot.sky import Task, AWS, Azure, Resources, launch
 from private_skypilot.sky.core import status
 from private_skypilot.sky.utils.status_lib import ClusterStatus
+from api.utils.logger import LoggerSingleton
+
+# Initialize logger
+logger = LoggerSingleton.get_logger()
+
+# Import Django settings to check DEBUG mode
+import django
+from django.conf import settings
+if not settings.configured:
+    os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'adviser_cloud_proxy.settings')
+    django.setup()
+
+# Check if DEBUG logging is enabled via Django settings
+DEBUG_ENABLED = settings.DEBUG
 
 def parse_arguments():
-    if len(sys.argv) < 8 or len(sys.argv) > 9:
-        print("Usage: python cluster_create_worker.py <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <instance_count> [storage_size]")
+    if len(sys.argv) < 8 or len(sys.argv) > 10:
+        print("Usage: python cluster_create_worker.py <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <instance_count> [storage_size] [image_id]")
         sys.exit(1)
 
     setup_command = sys.argv[1]
@@ -25,21 +39,34 @@ def parse_arguments():
 
     # Optional storage_size_gib parameter
     storage_size_gib = None
-    if len(sys.argv) == 9:
+    if len(sys.argv) >= 9 and sys.argv[8] != "":
         storage_size_gib = int(sys.argv[8])
 
-    return setup_command, workdir, cloud, instance_type, region, cluster_name, instance_count, storage_size_gib
+    # Optional image_id parameter
+    image_id = None
+    if len(sys.argv) == 10 and sys.argv[9] != "":
+        image_id = sys.argv[9]
+
+    return setup_command, workdir, cloud, instance_type, region, cluster_name, instance_count, storage_size_gib, image_id
 
 def wait_for_cluster_up(cluster_name, timeout_minutes=60):
     """Wait for cluster to be UP, checking every 10 seconds"""
     print(f"Waiting for cluster '{cluster_name}' to be UP...", flush=True)
     timeout_seconds = timeout_minutes * 60
     start_time = time.time()
+    check_count = 0
 
     while time.time() - start_time < timeout_seconds:
         try:
+            check_count += 1
+            elapsed_time = time.time() - start_time
+
             # Get cluster status
             cluster_statuses = status(cluster_names=[cluster_name])
+
+            if DEBUG_ENABLED:
+                logger.debug(f"Cluster status check #{check_count} for '{cluster_name}' (elapsed: {elapsed_time:.1f}s/{timeout_seconds}s)")
+                logger.debug(f"Raw cluster_statuses response: {cluster_statuses}")
 
             if cluster_statuses and len(cluster_statuses) > 0:
                 cluster_info = cluster_statuses[0]
@@ -48,34 +75,66 @@ def wait_for_cluster_up(cluster_name, timeout_minutes=60):
                 # Use string value comparison as fallback due to enum identity issues
                 status_value = cluster_status.value if hasattr(cluster_status, 'value') else str(cluster_status)
 
+                if DEBUG_ENABLED:
+                    logger.debug(f"Cluster '{cluster_name}' detailed info: {cluster_info}")
+                    logger.debug(f"Status object type: {type(cluster_status)}, value: {status_value}")
+
+                    # Log additional cluster details if available
+                    if 'region' in cluster_info:
+                        logger.debug(f"Cluster region: {cluster_info['region']}")
+                    if 'handle' in cluster_info:
+                        logger.debug(f"Cluster handle: {cluster_info['handle']}")
+                    if 'launched_at' in cluster_info:
+                        logger.debug(f"Cluster launched at: {cluster_info['launched_at']}")
+                    if 'to_down' in cluster_info:
+                        logger.debug(f"Cluster to_down: {cluster_info['to_down']}")
+
                 if status_value == 'UP':
                     print(f" - Cluster '{cluster_name}' is {status_value}!", flush=True)
+                    if DEBUG_ENABLED:
+                        logger.debug(f"Cluster '{cluster_name}' successfully reached UP status after {elapsed_time:.1f}s and {check_count} checks")
                     return True
                 elif status_value == 'INIT':
                     print(f" - Cluster '{cluster_name}' is still initializing ({cluster_status})", flush=True)
+                    if DEBUG_ENABLED:
+                        logger.debug(f"Cluster '{cluster_name}' still in INIT state - continuing to wait")
                     # Continue waiting - don't exit the function
                     pass
                 elif status_value == 'STOPPED':
                     print(f" - Cluster '{cluster_name}' failed during creation and is now STOPPED.", flush=True)
                     print(f" - This usually indicates a setup failure or resource allocation issue.", flush=True)
+                    if DEBUG_ENABLED:
+                        logger.debug(f"Cluster '{cluster_name}' reached STOPPED state - creation failed")
                     return False
                 else:
                     print(f" - Cluster '{cluster_name}' has unexpected status: {status_value}", flush=True)
                     print(f" - This is unusual - cluster should be INIT, UP, or STOPPED during creation.", flush=True)
+                    if DEBUG_ENABLED:
+                        logger.debug(f"Cluster '{cluster_name}' has unexpected status '{status_value}' - this may indicate an issue")
                     return False
             else:
                 print(f" - No status information yet for cluster '{cluster_name}'", flush=True)
+                if DEBUG_ENABLED:
+                    logger.debug(f"No cluster status information returned for '{cluster_name}' - cluster may still be provisioning")
 
         except Exception as e:
             print(f" - Error checking cluster status: {str(e)} (this is abnormal)", flush=True)
+            if DEBUG_ENABLED:
+                logger.debug(f"Exception during cluster status check: {type(e).__name__}: {str(e)}")
+                import traceback
+                logger.debug(f"Full traceback: {traceback.format_exc()}")
 
         # Wait 10 seconds before checking again
+        if DEBUG_ENABLED:
+            logger.debug(f"Sleeping 10 seconds before next status check (#{check_count + 1})")
         time.sleep(10)
 
     print(f"Timeout waiting for cluster '{cluster_name}' to be UP after {timeout_minutes} minutes (1 hour)", flush=True)
+    if DEBUG_ENABLED:
+        logger.debug(f"Cluster '{cluster_name}' creation timed out after {check_count} status checks over {timeout_minutes} minutes")
     return False
 
-setup_command, workdir, cloud, instance_type, region, cluster_name, instance_count, storage_size_gib = parse_arguments()
+setup_command, workdir, cloud, instance_type, region, cluster_name, instance_count, storage_size_gib, image_id = parse_arguments()
 print(f"setup_command: {setup_command}", flush=True)
 print(f"workdir: {workdir}", flush=True)
 print(f"cloud: {cloud}", flush=True)
@@ -84,12 +143,13 @@ print(f"region: {region}", flush=True)
 print(f"cluster_name: {cluster_name}", flush=True)
 print(f"instance_count: {instance_count}", flush=True)
 print(f"storage_size_gib: {storage_size_gib}", flush=True)
+print(f"image_id: {image_id}", flush=True)
 cloud = AWS() if cloud.lower() == "aws" else Azure()
 
 # skypilot uses "num_nodes" for instance count
 task = Task(setup=setup_command, workdir=workdir, num_nodes=instance_count)
 
-# Create resources with optional disk_size
+# Create resources with optional disk_size and image_id
 resource_kwargs = {
     'cloud': cloud,
     'instance_type': instance_type,
@@ -99,12 +159,33 @@ resource_kwargs = {
 if storage_size_gib is not None:
     resource_kwargs['disk_size'] = storage_size_gib
 
+if image_id is not None:
+    resource_kwargs['image_id'] = image_id
+    print(f"Using custom AMI: {image_id} (for ARM64 instances)", flush=True)
+
 task.set_resources(Resources(**resource_kwargs))
 
 print(f"Starting cluster creation for '{cluster_name}'...", flush=True)
+
+if DEBUG_ENABLED:
+    logger.debug(f"Launching cluster '{cluster_name}' with configuration:")
+    logger.debug(f"  - Cloud: {type(cloud).__name__}")
+    logger.debug(f"  - Instance type: {instance_type}")
+    logger.debug(f"  - Region: {region}")
+    logger.debug(f"  - Instance count: {instance_count}")
+    logger.debug(f"  - Storage size: {storage_size_gib} GB")
+    logger.debug(f"Starting Skypilot launch() - this may take several minutes...")
+
+launch_start_time = time.time()
 launch(task, cluster_name=cluster_name)
+launch_end_time = time.time()
 
 print(f"Launch command completed. Checking cluster status...", flush=True)
+
+if DEBUG_ENABLED:
+    launch_duration = launch_end_time - launch_start_time
+    logger.debug(f"Skypilot launch() completed after {launch_duration:.1f} seconds")
+    logger.debug(f"Beginning cluster status monitoring phase...")
 
 # Wait for cluster to be UP
 if wait_for_cluster_up(cluster_name):
