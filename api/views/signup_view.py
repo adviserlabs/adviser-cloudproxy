@@ -13,7 +13,7 @@ from rest_framework import status, serializers
 from rest_framework.exceptions import ValidationError
 from drf_spectacular.utils import extend_schema, OpenApiResponse
 from ..utils.logger import LoggerSingleton
-from ..utils.db_utils import DatabaseConnection
+from ..models import User, Organization
 from ..utils.common_utils import strip_organization_prefix
 from ..utils.aws_utils import aws_account_manager
 from ..utils.azure_utils import azure_subscription_manager
@@ -87,27 +87,22 @@ class SignupView(APIView):
                 # Continue anyway, we'll handle Stripe creation later
 
             # 2. Check if user exists in Adviser database
-            check_user_query = """
-            SELECT u.id, u.status, u.org_id, o.name as org_name FROM user u
-            LEFT JOIN organization o ON u.org_id = o.id
-            WHERE u.email = %s
-            """
-            existing_db_user = DatabaseConnection.execute_query(check_user_query, (user_email,), fetch_one=True)
-
-            if existing_db_user:
+            # Check if user exists in Adviser database using Django ORM
+            try:
+                existing_db_user = User.objects.select_related('org').get(email=user_email)
                 db_user_already_existed = True
-                auth0_user_id = existing_db_user['id']
-                logger.warning(f"User {user_email} already exists in Adviser database with status {existing_db_user['status']} in org {existing_db_user['org_name']}, continuing signup process")
+                auth0_user_id = existing_db_user.id
+                logger.warning(f"User {user_email} already exists in Adviser database with status {existing_db_user.status} in org {existing_db_user.org.name if existing_db_user.org else 'None'}, continuing signup process")
+            except User.DoesNotExist:
+                existing_db_user = None
 
-            # 3. Check if organization exists in Adviser database
-            check_org_query = """
-            SELECT id FROM organization WHERE name = %s
-            """
-            existing_db_org = DatabaseConnection.execute_query(check_org_query, (prefixed_org_name,), fetch_one=True)
-
-            if existing_db_org:
+            # 3. Check if organization exists in Adviser database using Django ORM
+            try:
+                existing_db_org = Organization.objects.get(name=prefixed_org_name)
                 db_org_already_existed = True
                 logger.warning(f"Organization {prefixed_org_name} already exists in Adviser database, continuing signup process")
+            except Organization.DoesNotExist:
+                existing_db_org = None
 
             # 4. Create user in Auth0 (if not already existing in Adviser DB)
             if not db_user_already_existed:
@@ -308,27 +303,23 @@ class SignupView(APIView):
                 org_status = "PENDING"  # Default status for new organizations
                 logger.debug(f"Creating organization with status: {org_status}")
 
-                insert_org_query = """
-                INSERT INTO organization (
-                    name, admin_email, stripe_customer_id,
-                    aws_account_id, aws_account_req_id,
-                    azure_subscription_id, azure_application_id, azure_client_secret,
-                    azure_role_assignment_id, azure_service_principal_id, azure_subscription_req_id,
-                    status
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """
+                # Create organization using Django ORM
                 try:
-                    org_result = DatabaseConnection.execute_query(
-                        insert_org_query,
-                        (
-                            prefixed_org_name, user_email, stripe_customer.id,
-                            aws_account_id, aws_account_req_id,
-                            azure_subscription_id, azure_application_id, azure_client_secret,
-                            azure_role_assignment_id, azure_service_principal_id, azure_subscription_req_id,
-                            org_status
-                        )
+                    new_org = Organization.objects.create(
+                        name=prefixed_org_name,
+                        admin_email=user_email,
+                        stripe_customer_id=stripe_customer.id,
+                        aws_account_id=aws_account_id,
+                        aws_account_req_id=aws_account_req_id,
+                        azure_subscription_id=azure_subscription_id,
+                        azure_application_id=azure_application_id,
+                        azure_client_secret=azure_client_secret,
+                        azure_role_assignment_id=azure_role_assignment_id,
+                        azure_service_principal_id=azure_service_principal_id,
+                        azure_subscription_req_id=azure_subscription_req_id,
+                        status=org_status
                     )
-                    logger.debug(f"Organization created with result: {org_result}")
+                    logger.debug(f"Organization created with ID: {new_org.id}")
                 except Exception as e:
                     if "duplicate" in str(e).lower() or "already exists" in str(e).lower():
                         logger.warning(f"Organization {prefixed_org_name} already exists in Adviser database, continuing signup process")
@@ -339,14 +330,19 @@ class SignupView(APIView):
             # Get the organization ID (whether created or existing)
             if db_user_already_existed:
                 # User was invited - use their existing organization
-                org = {"id": existing_db_user["org_id"]}
+                org = {"id": existing_db_user.org_id}
                 logger.info(f"Using existing organization ID {org['id']} for invited user {user_email}")
             else:
-                # New user - get organization by name
-                get_org_query = """
-                SELECT id FROM organization WHERE name = %s
-                """
-                org = DatabaseConnection.execute_query(get_org_query, (prefixed_org_name,), fetch_one=True)
+                # New user - get organization by name using Django ORM
+                try:
+                    org_obj = Organization.objects.get(name=prefixed_org_name)
+                    org = {"id": org_obj.id}
+                except Organization.DoesNotExist:
+                    logger.error(f"Organization {prefixed_org_name} not found after creation")
+                    return Response(
+                        {"error": "Organization creation failed"},
+                        status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                    )
 
             # 8. Create user in Adviser database (if not already existing)
             if not db_user_already_existed:
@@ -365,19 +361,17 @@ class SignupView(APIView):
 
                 logger.debug(f"User will be created with status: {user_status}")
 
-                insert_user_query = """
-                INSERT INTO user (
-                    id, email, name, org_id, roles, status
-                ) VALUES (%s, %s, %s, %s, %s, %s)
-                """
+                # Create user using Django ORM
                 try:
-                    user_insert_result = DatabaseConnection.execute_query(
-                        insert_user_query,
-                        (
-                            auth0_user_id, user_email, user_name, org["id"], '{}', user_status
-                        )
+                    new_user = User.objects.create(
+                        id=auth0_user_id,
+                        email=user_email,
+                        name=user_name,
+                        org_id=org["id"],
+                        roles='{}',
+                        status=user_status
                     )
-                    logger.debug(f"User created in database with result: {user_insert_result}")
+                    logger.debug(f"User created in database with ID: {new_user.id}")
                     logger.debug(f"User {user_email} created with status: {user_status} in org: {prefixed_org_name}")
                 except Exception as e:
                     if "duplicate" in str(e).lower() or "already exists" in str(e).lower():
@@ -387,7 +381,7 @@ class SignupView(APIView):
                         raise e
             else:
                 # Get existing user status for response
-                user_status = existing_db_user['status']
+                user_status = existing_db_user.status
 
                 # Check if existing user should be auto-activated for integration testing
                 adviser_env = settings.ADVISER_ENV.lower()
@@ -398,11 +392,9 @@ class SignupView(APIView):
                     logger.info(f"Auto-activating existing integration user: {user_email} (env: {adviser_env}, phase: {adviser_phase})")
 
                     # Update user status to ACTIVE (will be reverted if Auth0 verification fails)
-                    update_user_query = """
-                    UPDATE user SET status = %s WHERE email = %s
-                    """
+                    # Update user status using Django ORM
                     try:
-                        DatabaseConnection.execute_query(update_user_query, ("ACTIVE", user_email))
+                        User.objects.filter(email=user_email).update(status="ACTIVE")
                         user_status = "ACTIVE"
                         logger.info(f"Updated existing user {user_email} status to ACTIVE")
                     except Exception as e:
@@ -663,10 +655,8 @@ class SignupView(APIView):
     def _revert_user_status_to_pending(self, user_email):
         """Revert user status to PENDING in Adviser database."""
         try:
-            update_query = """
-            UPDATE user SET status = %s WHERE email = %s
-            """
-            DatabaseConnection.execute_query(update_query, ("PENDING", user_email))
+            # Update user status using Django ORM
+            User.objects.filter(email=user_email).update(status="PENDING")
             logger.info(f"Reverted user {user_email} status to PENDING")
         except Exception as e:
             logger.error(f"Failed to revert user status for {user_email}: {str(e)}")

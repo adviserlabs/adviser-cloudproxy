@@ -1,9 +1,7 @@
 import os
 import boto3
 import traceback
-from sqlalchemy.orm import Session
-from sqlalchemy import text
-from .database import get_db
+from ..models import User, Organization
 from ..utils.logger import LoggerSingleton
 
 logger = LoggerSingleton.get_logger()
@@ -45,37 +43,27 @@ class AWSService:
             logger.error("User ID is None, cannot get AWS credentials")
             raise Exception("User ID is required to get AWS credentials")
 
-        db = next(get_db())
         try:
-            # Get the user's organization from the database
-            query = text("""
-                SELECT o.aws_account_id
-                FROM organization o
-                JOIN user u ON u.org_id = o.id
-                WHERE u.id = :user_id
-            """)
-            logger.debug(f"Executing query with user_id: {user_id}")
-            result = db.execute(query, {"user_id": user_id}).fetchone()
+            # Get the user's organization from the database using Django ORM
+            logger.debug(f"Getting user and organization for user_id: {user_id}")
+            user = User.objects.select_related('org').get(id=user_id)
+            
+            if not user.org.aws_account_id:
+                logger.error(f"No AWS account ID found for user_id: {user_id}")
+                raise Exception("AWS account ID not found for this user/organization")
 
-            if not result:
-                logger.error(f"No results found for user_id: {user_id}")
-                raise Exception("AWS account ID not found for this user/organization (no results)")
-
-            if not result[0]:
-                logger.error(f"AWS account ID is NULL for user_id: {user_id}")
-                raise Exception("AWS account ID not found for this user/organization (NULL value)")
-
-            aws_account_id = result[0]
+            aws_account_id = user.org.aws_account_id
             logger.debug(f"Found AWS account ID: {aws_account_id}")
 
             # Assume the role in the AWS account
             return self.assume_role(aws_account_id, self.aws_organization_access_role)
 
+        except User.DoesNotExist:
+            logger.error(f"User not found: {user_id}")
+            raise Exception("User not found")
         except Exception as e:
             logger.error(f"Error getting AWS credentials: {str(e)}")
             logger.error(f"Traceback: {traceback.format_exc()}")
             raise Exception(f"Error getting AWS credentials: {str(e)}")
-        finally:
-            db.close()
 
 aws_service = AWSService()

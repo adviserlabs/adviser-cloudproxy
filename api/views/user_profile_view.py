@@ -9,7 +9,7 @@ from rest_framework import status, serializers
 from rest_framework.exceptions import ValidationError, NotFound
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse
 from ..utils.logger import LoggerSingleton
-from ..utils.db_utils import DatabaseConnection
+from ..models import User, Organization
 from ..utils.common_utils import strip_organization_prefix
 from ..middlewares.check_activated_user import check_activated_user
 from django.utils.decorators import method_decorator
@@ -44,31 +44,23 @@ class UserProfileView(APIView):
         user_id = request.user.id
 
         try:
-            # Fetch user from database
-            query = """
-            SELECT u.id, u.email, u.name, u.status, u.org_id,
-                   o.name as org_name, o.stripe_customer_id, o.admin_email
-            FROM user u
-            JOIN organization o ON u.org_id = o.id
-            WHERE u.id = %s
-            """
-
-            user_data = DatabaseConnection.execute_query(query, (user_id,), fetch_one=True)
-
-            if not user_data:
+            # Fetch user from database using Django ORM
+            try:
+                user_obj = User.objects.select_related('org').get(id=user_id)
+            except User.DoesNotExist:
                 return Response({"error": "User not found"}, status=status.HTTP_400_BAD_REQUEST)
 
             # Format the response
             user = {
-                "id": user_data["id"],
-                "email": user_data["email"],
-                "name": user_data["name"],
+                "id": user_obj.id,
+                "email": user_obj.email,
+                "name": user_obj.name,
                 "organization": {
-                    "name": strip_organization_prefix(user_data["org_name"]),
-                    "stripe_customer_id": user_data["stripe_customer_id"],
-                    "admin_email": user_data["admin_email"]
+                    "name": strip_organization_prefix(user_obj.org.name),
+                    "stripe_customer_id": user_obj.org.stripe_customer_id,
+                    "admin_email": user_obj.org.admin_email
                 },
-                "status": user_data["status"]
+                "status": user_obj.status
             }
 
             return Response(user, status=status.HTTP_200_OK)
@@ -104,28 +96,18 @@ class UserProfileByIdView(APIView):
 
             logger.debug(f"Retrieving UserProfileByIdView user_id={user_id}")
 
-            query_curr_user = """
-            SELECT org_id FROM user WHERE id = %s
-            """
-            curr_user_data = DatabaseConnection.execute_query(query_curr_user, (curr_user_id,), fetch_one=True)
-
-            if not curr_user_data:
+            # Get current user's organization using Django ORM
+            try:
+                curr_user = User.objects.get(id=curr_user_id)
+            except User.DoesNotExist:
                 return Response({"error": "Current user not found"}, status=status.HTTP_400_BAD_REQUEST)
 
-            org_id = curr_user_data["org_id"]
+            org_id = curr_user.org_id
 
-            # Get the requested user within the same organization
-            query = """
-            SELECT u.id, u.email, u.name, u.status, u.org_id,
-                   o.name as org_name, o.stripe_customer_id, o.admin_email
-            FROM user u
-            JOIN organization o ON u.org_id = o.id
-            WHERE u.id = %s AND u.org_id = %s
-            """
-
-            user_data = DatabaseConnection.execute_query(query, (user_id, org_id), fetch_one=True)
-
-            if not user_data:
+            # Get the requested user within the same organization using Django ORM
+            try:
+                user_obj = User.objects.select_related('org').get(id=user_id, org_id=org_id)
+            except User.DoesNotExist:
                 return Response(
                     {"error": "User not found. If you know the user exists, they may be in a different Organization."},
                     status=status.HTTP_404_NOT_FOUND
@@ -133,15 +115,15 @@ class UserProfileByIdView(APIView):
 
             # Format the response
             user = {
-                "id": user_data["id"],
-                "email": user_data["email"],
-                "name": user_data["name"],
+                "id": user_obj.id,
+                "email": user_obj.email,
+                "name": user_obj.name,
                 "organization": {
-                    "name": strip_organization_prefix(user_data["org_name"]),
-                    "stripe_customer_id": user_data["stripe_customer_id"],
-                    "admin_email": user_data["admin_email"]
+                    "name": strip_organization_prefix(user_obj.org.name),
+                    "stripe_customer_id": user_obj.org.stripe_customer_id,
+                    "admin_email": user_obj.org.admin_email
                 },
-                "status": user_data["status"]
+                "status": user_obj.status
             }
 
             return Response(user, status=status.HTTP_200_OK)
@@ -165,47 +147,36 @@ class GetUsersView(APIView):
     @method_decorator(check_activated_user)
     def get(self, request):
         try:
-            # Get current user's organization
+            # Get current user's organization using Django ORM
             curr_user_id = request.user.id
 
-            query_curr_user = """
-            SELECT org_id FROM user WHERE id = %s
-            """
-            curr_user_data = DatabaseConnection.execute_query(query_curr_user, (curr_user_id,), fetch_one=True)
-
-            if not curr_user_data:
+            try:
+                curr_user = User.objects.get(id=curr_user_id)
+            except User.DoesNotExist:
                 return Response({"error": "Current user not found"}, status=status.HTTP_400_BAD_REQUEST)
 
-            org_id = curr_user_data["org_id"]
+            org_id = curr_user.org_id
 
-            # Get all users in the organization
-            query = """
-            SELECT u.id, u.email, u.name, u.status, u.org_id,
-                   o.name as org_name, o.stripe_customer_id, o.admin_email
-            FROM user u
-            JOIN organization o ON u.org_id = o.id
-            WHERE u.org_id = %s
-            """
+            # Get all users in the organization using Django ORM
+            users_qs = User.objects.select_related('org').filter(org_id=org_id)
 
-            users_data = DatabaseConnection.execute_query(query, (org_id,), fetch_all=True)
-
-            if not users_data:
+            if not users_qs.exists():
                 return Response({"error": "No users found"}, status=status.HTTP_400_BAD_REQUEST)
 
             # Format the response
             users = [
                 {
-                    "id": user["id"],
-                    "email": user["email"],
-                    "name": user["name"],
+                    "id": user.id,
+                    "email": user.email,
+                    "name": user.name,
                     "organization": {
-                        "name": strip_organization_prefix(user["org_name"]),
-                        "stripe_customer_id": user["stripe_customer_id"],
-                        "admin_email": user["admin_email"]
+                        "name": strip_organization_prefix(user.org.name),
+                        "stripe_customer_id": user.org.stripe_customer_id,
+                        "admin_email": user.org.admin_email
                     },
-                    "status": user["status"]
+                    "status": user.status
                 }
-                for user in users_data
+                for user in users_qs
             ]
 
             return Response(users, status=status.HTTP_200_OK)

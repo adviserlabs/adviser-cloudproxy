@@ -184,10 +184,6 @@ DATABASES = {
     }
 }
 
-# Database URL for external access (used in custom db_utils)
-# the password is not a prod password
-DATABASE_URL = os.environ.get('DATABASE_URL', "mysql://admin:***REMOVED***@adviser-stage-backend-db.cnqc0gcu6ssu.us-west-2.rds.amazonaws.com:3306/adviser")
-
 
 # Password validation
 # https://docs.djangoproject.com/en/4.1/ref/settings/#auth-password-validators

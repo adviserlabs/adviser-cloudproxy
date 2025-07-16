@@ -1,9 +1,8 @@
 import os
 import time
 import random
-import mysql.connector
 from django.conf import settings
-from urllib.parse import urlparse
+from django.db import connection
 from ..utils.logger import LoggerSingleton
 
 logger = LoggerSingleton.get_logger()
@@ -56,91 +55,4 @@ def retry_with_backoff(max_retries=5, max_backoff=15, base_delay=0.1, retryable_
         return wrapper
     return decorator
 
-class DatabaseConnection:
-    """Utility class for database operations"""
-
-    @staticmethod
-    @retry_with_backoff(
-        max_retries=5,
-        max_backoff=15,
-        base_delay=0.1,
-        retryable_exceptions=(
-            mysql.connector.Error,
-            mysql.connector.InterfaceError,
-            mysql.connector.ProgrammingError,
-            mysql.connector.OperationalError,
-            ConnectionError,
-            TimeoutError
-        )
-    )
-    def get_connection():
-        """Create a database connection using DATABASE_URL with retry logic"""
-        try:
-            # Parse DATABASE_URL
-            db_url = os.environ.get('DATABASE_URL') or settings.DATABASE_URL
-            url = urlparse(db_url)
-
-            # Extract connection parameters
-            user = url.username
-            password = url.password
-            host = url.hostname
-            port = url.port or 3306
-            database = url.path.strip('/')
-
-            # Create connection
-            connection = mysql.connector.connect(
-                user=user,
-                password=password,
-                host=host,
-                port=port,
-                database=database
-            )
-
-            return connection
-        except Exception as e:
-            logger.error(f"Database connection error: {str(e)}")
-            raise
-
-    @staticmethod
-    @retry_with_backoff(
-        max_retries=5,
-        max_backoff=15,
-        base_delay=0.1,
-        retryable_exceptions=(
-            mysql.connector.Error,
-            mysql.connector.InterfaceError,
-            mysql.connector.ProgrammingError,
-            mysql.connector.OperationalError,
-            ConnectionError,
-            TimeoutError
-        )
-    )
-    def execute_query(query, params=None, fetch_one=False, fetch_all=False):
-        """Execute a query and optionally fetch results with retry logic"""
-        connection = None
-        cursor = None
-        try:
-            connection = DatabaseConnection.get_connection()
-            cursor = connection.cursor(dictionary=True)
-            cursor.execute(query, params or ())
-
-            result = None
-            if fetch_one:
-                result = cursor.fetchone()
-            elif fetch_all:
-                result = cursor.fetchall()
-            else:
-                connection.commit()
-                result = {"affected_rows": cursor.rowcount}
-
-            return result
-        except Exception as e:
-            if connection:
-                connection.rollback()
-            logger.error(f"Database query error: {str(e)}")
-            raise
-        finally:
-            if cursor:
-                cursor.close()
-            if connection:
-                connection.close()
+# DatabaseConnection class removed - all database operations now use Django ORM directly

@@ -8,7 +8,7 @@ from rest_framework import status, serializers
 from rest_framework.exceptions import ValidationError, NotFound, PermissionDenied
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse
 from ..utils.logger import LoggerSingleton
-from ..utils.db_utils import DatabaseConnection
+from ..models import User, Organization
 from ..utils.stripe_utils import StripeService
 from ..serializers.payment_serializer import (
     PaymentMethodRequestSerializer,
@@ -39,22 +39,14 @@ class OrganizationPaymentMethodView(APIView):
         user_id = request.user.id
 
         try:
-            # Get user's organization
-            query = """
-            SELECT u.id, u.email, u.name, o.id as org_id, o.name as org_name,
-                   o.stripe_customer_id, o.admin_email
-            FROM user u
-            JOIN organization o ON u.org_id = o.id
-            WHERE u.id = %s
-            """
-
-            user_data = DatabaseConnection.execute_query(query, (user_id,), fetch_one=True)
-
-            if not user_data:
+            # Get user's organization using Django ORM
+            try:
+                user = User.objects.select_related('org').get(id=user_id)
+            except User.DoesNotExist:
                 return Response({"error": "User not found"}, status=status.HTTP_404_NOT_FOUND)
 
             # Get the organization's Stripe customer ID
-            stripe_customer_id = user_data.get("stripe_customer_id")
+            stripe_customer_id = user.org.stripe_customer_id
 
             if not stripe_customer_id:
                 # If the organization doesn't have a Stripe customer ID, return empty list
@@ -114,22 +106,14 @@ class OrganizationPaymentMethodView(APIView):
         user_id = request.user.id
 
         try:
-            # Get user's organization
-            query = """
-            SELECT u.id, u.email, u.name, o.id as org_id, o.name as org_name,
-                   o.stripe_customer_id, o.admin_email
-            FROM user u
-            JOIN organization o ON u.org_id = o.id
-            WHERE u.id = %s
-            """
-
-            user_data = DatabaseConnection.execute_query(query, (user_id,), fetch_one=True)
-
-            if not user_data:
+            # Get user's organization using Django ORM
+            try:
+                user = User.objects.select_related('org').get(id=user_id)
+            except User.DoesNotExist:
                 return Response({"error": "User not found"}, status=status.HTTP_404_NOT_FOUND)
 
             # Check if the user is an admin (admin_email matches user email)
-            if user_data["email"] != user_data["admin_email"]:
+            if user.email != user.org.admin_email:
                 logger.error(f"User {user_id} is not an admin of their organization")
                 return Response(
                     {"error": "Only organization admins can add payment methods"},
@@ -137,26 +121,23 @@ class OrganizationPaymentMethodView(APIView):
                 )
 
             # Get or create a Stripe customer ID for the organization
-            stripe_customer_id = user_data.get("stripe_customer_id")
+            stripe_customer_id = user.org.stripe_customer_id
             stripe_service = StripeService.get_instance()
 
             if not stripe_customer_id:
                 # Create a new Stripe customer
                 customer = stripe_service.create_customer(
-                    email=user_data["admin_email"],
-                    name=user_data["org_name"]
+                    email=user.org.admin_email,
+                    name=user.org.name
                 )
 
                 stripe_customer_id = customer.id
 
-                # Update the organization with the new Stripe customer ID
-                update_query = """
-                UPDATE organization SET stripe_customer_id = %s WHERE id = %s
-                """
+                # Update the organization with the new Stripe customer ID using Django ORM
+                user.org.stripe_customer_id = stripe_customer_id
+                user.org.save()
 
-                DatabaseConnection.execute_query(update_query, (stripe_customer_id, user_data["org_id"]))
-
-                logger.info(f"Created Stripe customer for organization {user_data['org_id']}: {stripe_customer_id}")
+                logger.info(f"Created Stripe customer for organization {user.org.id}: {stripe_customer_id}")
 
             # Check if the organization already has a payment method
             payment_methods = stripe_service.list_payment_methods(stripe_customer_id)

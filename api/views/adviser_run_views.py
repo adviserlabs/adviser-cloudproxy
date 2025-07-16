@@ -217,14 +217,13 @@ class AdviserRunView(APIView):
                                     try:
                                         from ..utils import get_user_id_from_request
                                         # We don't have user_id here, so let's get job without user validation
-                                        from sqlalchemy import text
-                                        from ..services.database import get_db
-                                        db = next(get_db())
-                                        verify_query = text("SELECT status FROM job WHERE id = :job_id")
-                                        verify_result = db.execute(verify_query, {"job_id": job_id}).fetchone()
-                                        actual_status = verify_result.status if verify_result else "NOT_FOUND"
+                                        from ..models import Job
+                                        try:
+                                            job = Job.objects.get(id=job_id)
+                                            actual_status = job.status
+                                        except Job.DoesNotExist:
+                                            actual_status = "NOT_FOUND"
                                         logger.info(f"VERIFICATION: Job {job_id} actual status in DB: '{actual_status}'")
-                                        db.close()
                                     except Exception as verify_error:
                                         logger.error(f"Failed to verify job status: {str(verify_error)}")
 

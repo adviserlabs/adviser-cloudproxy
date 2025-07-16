@@ -1,7 +1,6 @@
 import os
-from sqlalchemy.orm import Session
-from sqlalchemy import text
-from .database import get_db
+from django.db import connection
+from ..models import User, Organization
 
 class AzureService:
     def __init__(self):
@@ -21,31 +20,24 @@ class AzureService:
                 "azureSubscriptionId": "mock-subscription-id",
             }
 
-        db = next(get_db())
         try:
-            # Get the user's organization from the database
-            query = text("""
-                SELECT o.azure_application_id, o.azure_client_secret, o.azure_subscription_id
-                FROM organization o
-                JOIN user u ON u.org_id = o.id
-                WHERE u.id = :user_id
-            """)
-            result = db.execute(query, {"user_id": user_id}).fetchone()
-
-            if not result:
+            # Get the user's organization from the database using Django ORM
+            user = User.objects.select_related('org').get(id=user_id)
+            
+            if not user.org.azure_application_id:
                 raise Exception("Azure credentials not found for this user/organization")
 
             # Return the Azure credentials
             return {
-                "azureClientId": result[0],
-                "azureClientSecret": result[1],
+                "azureClientId": user.org.azure_application_id,
+                "azureClientSecret": user.org.azure_client_secret,
                 "azureTenantId": self.azure_tenant_id,
-                "azureSubscriptionId": result[2],
+                "azureSubscriptionId": user.org.azure_subscription_id,
             }
 
+        except User.DoesNotExist:
+            raise Exception("User not found")
         except Exception as e:
             raise Exception(f"Error getting Azure credentials: {str(e)}")
-        finally:
-            db.close()
 
 azure_service = AzureService()

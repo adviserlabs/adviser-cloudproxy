@@ -4,12 +4,11 @@ import traceback
 from botocore.exceptions import ClientError
 from django.http import JsonResponse
 from functools import wraps
-from sqlalchemy import text
 
 from .aws_utils import aws_account_manager
 from .azure_utils import azure_subscription_manager
 from .logger import LoggerSingleton
-from ..services.database import get_db
+from ..models import User, Organization
 
 # Get logger instance
 logger = LoggerSingleton.get_logger()
@@ -71,70 +70,40 @@ def check_activated_account(view_func):
         else:
             logger.info(f"check_activated_account: Extracted user_id={user_id}")
 
-        # Database connection
-        db = None
-
         try:
-            # Get database session
-            db = next(get_db())
+            # Get the user and organization using Django ORM
+            logger.debug(f"check_activated_account: Checking User in DB {user_id} using Django ORM")
 
-            # Get the user and organization using SQLAlchemy
-            logger.debug(f"check_activated_account: Checking User in DB {user_id} using SQLAlchemy")
-
-            # Find the user
-            user_query = text("""
-                SELECT id, name, org_id, aws_user_id
-                FROM user
-                WHERE id = :user_id
-            """)
-            user_result = db.execute(user_query, {"user_id": user_id}).fetchone()
-
-            if not user_result:
-                logger.error(f"check_activated_account: User with ID {user_id} not found in the database")
-                return JsonResponse({"error": "User not found"}, status=400)
-
-            logger.debug(f"check_activated_account: Found user {user_result[0]} in org {user_result[2]}")
+            # Find the user with organization data
+            user_obj = User.objects.select_related('org').get(id=user_id)
+            
+            logger.debug(f"check_activated_account: Found user {user_obj.id} in org {user_obj.org.id}")
 
             user = {
-                "id": user_result[0],
-                "name": user_result[1],
-                "org_id": user_result[2],
-                "aws_user_id": user_result[3]
+                "id": user_obj.id,
+                "name": user_obj.name,
+                "org_id": user_obj.org.id,
+                "aws_user_id": user_obj.aws_user_id
             }
 
-            # Find the organization
-            org_query = text("""
-                SELECT id, name, status, aws_account_id, aws_account_req_id,
-                       azure_subscription_id, azure_application_id, azure_client_secret,
-                       azure_service_principal_id, azure_role_assignment_id
-                FROM organization
-                WHERE id = :org_id
-            """)
-            org_result = db.execute(org_query, {"org_id": user["org_id"]}).fetchone()
-
-            if not org_result:
-                logger.error(f"check_activated_account: Organization with ID {user['org_id']} not found in the database")
-                return JsonResponse({"error": "Organization not found"}, status=400)
-
-            logger.debug(f"check_activated_account: Found organization {org_result[1]} with status: '{org_result[2]}'")
+            logger.debug(f"check_activated_account: Found organization {user_obj.org.name} with status: '{user_obj.org.status}'")
 
             organization = {
-                "id": org_result[0],
-                "name": org_result[1],
-                "status": org_result[2],
-                "aws_account_id": org_result[3],
-                "aws_account_req_id": org_result[4],
-                "azure_subscription_id": org_result[5],
-                "azure_application_id": org_result[6],
-                "azure_client_secret": org_result[7],
-                "azure_service_principal_id": org_result[8],
-                "azure_role_assignment_id": org_result[9]
+                "id": user_obj.org.id,
+                "name": user_obj.org.name,
+                "status": user_obj.org.status,
+                "aws_account_id": user_obj.org.aws_account_id,
+                "aws_account_req_id": user_obj.org.aws_account_req_id,
+                "azure_subscription_id": user_obj.org.azure_subscription_id,
+                "azure_application_id": user_obj.org.azure_application_id,
+                "azure_client_secret": user_obj.org.azure_client_secret,
+                "azure_service_principal_id": user_obj.org.azure_service_principal_id,
+                "azure_role_assignment_id": user_obj.org.azure_role_assignment_id
             }
 
             # User has already activated the account
             if organization["status"] == "ACTIVE":
                 logger.debug(f"check_activated_account: Organization {organization['name']} is already ACTIVE, proceeding")
-                db.close()
                 return view_func(request, *args, **kwargs)
 
             logger.debug(f"check_activated_account: Organization {organization['name']} status is '{organization['status']}', checking AWS account activation")
@@ -205,8 +174,8 @@ def check_activated_account(view_func):
                         # Use first name + user ID for readability and uniqueness
                         # Sanitize to only allowed IAM username characters: alphanumeric + +=,.@_-
                         import re
-                        first_name = re.sub(r'[^a-zA-Z0-9+=,.@_-]', '', user["name"].split(" ")[0])
-                        clean_user_id = re.sub(r'[^a-zA-Z0-9+=,.@_-]', '', str(user['id']))
+                        first_name = re.sub(r'[^a-zA-Z0-9+=,.@_-]', '', user_obj.name.split(" ")[0])
+                        clean_user_id = re.sub(r'[^a-zA-Z0-9+=,.@_-]', '', str(user_obj.id))
                         username = f"{first_name}-{clean_user_id}"
                         try:
                             create_user_response = iam_client.create_user(
@@ -221,69 +190,39 @@ def check_activated_account(view_func):
                                 raise
 
                         try:
-                            # Update user in the database
+                            # Update user in the database using Django ORM
                             aws_user_id = create_user_response['User']['UserId']
                             logger.debug(f"check_activated_account: Created IAM user {username} with ID {aws_user_id}")
 
-                            update_user_query = text("""
-                                UPDATE user
-                                SET aws_user_id = :aws_user_id
-                                WHERE id = :user_id
-                            """)
-                            db.execute(update_user_query, {
-                                "aws_user_id": aws_user_id,
-                                "user_id": user["id"]
-                            })
-                            logger.debug(f"check_activated_account: Updated user {user['id']} with aws_user_id {aws_user_id}")
+                            # Update user with Django ORM
+                            User.objects.filter(id=user_obj.id).update(aws_user_id=aws_user_id)
+                            logger.debug(f"check_activated_account: Updated user {user_obj.id} with aws_user_id {aws_user_id}")
 
                             # Update organization in the database
                             logger.debug(f"check_activated_account: Updating organization {organization['name']} status to ACTIVE")
-                            update_org_params = {
+                            # Update organization using Django ORM
+                            org_update_fields = {
                                 "status": "ACTIVE",
-                                "aws_account_id": account_id,
-                                "org_id": organization["id"]
+                                "aws_account_id": account_id
                             }
 
                             # Add Azure application info if available
                             if azure_application:
-                                update_org_params.update({
+                                org_update_fields.update({
                                     "azure_application_id": azure_application.get('azure_application_id'),
                                     "azure_client_secret": azure_application.get('azure_client_secret'),
                                     "azure_service_principal_id": azure_application.get('azure_service_principal_id'),
                                     "azure_role_assignment_id": azure_application.get('azure_role_assignment_id')
                                 })
 
-                                update_org_query = text("""
-                                    UPDATE organization
-                                    SET status = :status,
-                                        aws_account_id = :aws_account_id,
-                                        azure_application_id = :azure_application_id,
-                                        azure_client_secret = :azure_client_secret,
-                                        azure_service_principal_id = :azure_service_principal_id,
-                                        azure_role_assignment_id = :azure_role_assignment_id
-                                    WHERE id = :org_id
-                                """)
-                            else:
-                                update_org_query = text("""
-                                    UPDATE organization
-                                    SET status = :status,
-                                        aws_account_id = :aws_account_id
-                                    WHERE id = :org_id
-                                """)
-
-                            db.execute(update_org_query, update_org_params)
-
-                            # Commit the transaction
-                            db.commit()
+                            # Update organization
+                            Organization.objects.filter(id=organization["id"]).update(**org_update_fields)
                             logger.info(f"check_activated_account: Successfully activated organization {organization['name']} and user account")
 
                             # Continue to the view
-                            db.close()
                             return view_func(request, *args, **kwargs)
 
                         except Exception as e:
-                            # Rollback the transaction
-                            db.rollback()
                             logger.error(f"Database error updating user/organization: {str(e)}")
                             logger.error(traceback.format_exc())
                             return JsonResponse({"error": "Failed to update database"}, status=500)
@@ -308,18 +247,13 @@ def check_activated_account(view_func):
                 logger.error(f"Error describing account creation status: {str(e)}")
                 return JsonResponse({"error": "Failed to check AWS account status"}, status=500)
 
+        except User.DoesNotExist:
+            logger.error(f"check_activated_account: User with ID {user_id} not found in the database")
+            return JsonResponse({"error": "User not found"}, status=400)
         except Exception as e:
             logger.error(f"check_activated_account: Error for user {user_id}: {str(e)}")
             logger.error(f"check_activated_account: Exception details: {e.__class__.__name__}: {str(e)}")
             logger.error(traceback.format_exc())
             return JsonResponse({"error": "Internal Server Error"}, status=500)
-
-        finally:
-            # Ensure the database connection is closed
-            if db:
-                try:
-                    db.close()
-                except Exception:
-                    pass
 
     return wrapper

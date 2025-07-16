@@ -79,48 +79,30 @@ class LoginView(APIView):
         logger.debug(f"Login initiated user={email}, password received")
 
         try:
-            # Query the database to find user with the provided email
-            from sqlalchemy import text
-            from ..services.database import get_db
-
-            db = next(get_db())
-            query = text("""
-                SELECT
-                    u.id,
-                    u.email,
-                    u.name,
-                    u.status,
-                    o.name as org_name,
-                    o.stripe_customer_id
-                FROM
-                    user u
-                JOIN
-                    organization o ON u.org_id = o.id
-                WHERE
-                    u.email = :email
-            """)
-
-            result = db.execute(query, {"email": email}).fetchone()
-
-            if not result:
+            # Query the database to find user with the provided email using Django ORM
+            from ..models import User
+            
+            try:
+                user = User.objects.select_related('org').get(email=email)
+            except User.DoesNotExist:
                 logger.warning(f"User not found in database: {email}")
                 return Response({"error": "Not in Adviser Systems. Sign up first?"}, status=status.HTTP_404_NOT_FOUND)
 
-            logger.debug(f"User found in database: {email}, status: {result.status}")
+            logger.debug(f"User found in database: {email}, status: {user.status}")
 
             db_user = {
-                "id": result.id,
-                "email": result.email,
-                "name": result.name,
-                "status": result.status,
+                "id": user.id,
+                "email": user.email,
+                "name": user.name,
+                "status": user.status,
                 "organization": {
-                    "name": strip_organization_prefix(result.org_name),
-                    "stripe_customer_id": result.stripe_customer_id
+                    "name": strip_organization_prefix(user.org.name),
+                    "stripe_customer_id": user.org.stripe_customer_id
                 }
             }
 
             # Check and update user activation status during login
-            user_status = db_user["status"]
+            user_status = user.status
             logger.debug(f"User {email} status check: '{user_status}' (type: {type(user_status)})")
 
             if user_status != "ACTIVE":
@@ -131,9 +113,9 @@ class LoginView(APIView):
                     logger.info(f"User {email} has PENDING status - checking Auth0 email verification")
 
                     # Check Auth0 email verification and update status if verified
-                    updated_status = self._check_and_update_user_activation(email, db_user["id"])
+                    updated_status = self._check_and_update_user_activation(email, user.id)
                     if updated_status == "ACTIVE":
-                        db_user["status"] = "ACTIVE"
+                        # Note: db_user.status is read-only, status is updated in database via _check_and_update_user_activation
                         logger.info(f"User {email} status updated to ACTIVE during login")
                     else:
                         logger.warning(f"User {email} email is not verified in Auth0")
