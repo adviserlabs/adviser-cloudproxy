@@ -12,7 +12,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework import status, serializers
 from rest_framework.exceptions import ValidationError
 from drf_spectacular.utils import extend_schema, OpenApiResponse
-from ..utils.logger import LoggerSingleton
+from ..utils.logger import get_structured_logger
 from ..models import User, Organization
 from ..utils.common_utils import strip_organization_prefix
 from ..utils.aws_utils import aws_account_manager
@@ -22,7 +22,7 @@ from ..serializers.signup_serializer import (
     SignupResponseSerializer
 )
 
-logger = LoggerSingleton.get_logger()
+logger = get_structured_logger()
 
 class SignupView(APIView):
     """Endpoint to handle user signup."""
@@ -81,9 +81,9 @@ class SignupView(APIView):
                 if stripe_customers.data:
                     stripe_already_existed = True
                     stripe_customer = stripe_customers.data[0]
-                    logger.warning(f"User {user_email} already exists in Stripe, continuing signup process")
+                    logger.warning("User already exists in Stripe, continuing signup process", user_email=user_email, endpoint="/api/v1/signup", method="POST")
             except stripe.error.StripeError as e:
-                logger.error(f"Stripe error checking existing customer: {str(e)}")
+                logger.error("Stripe error checking existing customer", user_email=user_email, error=str(e), endpoint="/api/v1/signup", method="POST")
                 # Continue anyway, we'll handle Stripe creation later
 
             # 2. Check if user exists in Adviser database
@@ -92,7 +92,7 @@ class SignupView(APIView):
                 existing_db_user = User.objects.select_related('org').get(email=user_email)
                 db_user_already_existed = True
                 auth0_user_id = existing_db_user.id
-                logger.warning(f"User {user_email} already exists in Adviser database with status {existing_db_user.status} in org {existing_db_user.org.name if existing_db_user.org else 'None'}, continuing signup process")
+                logger.warning("User already exists in Adviser database, continuing signup process", user_email=user_email, user_status=existing_db_user.status, org_name=existing_db_user.org.name if existing_db_user.org else None, endpoint="/api/v1/signup", method="POST")
             except User.DoesNotExist:
                 existing_db_user = None
 
@@ -100,39 +100,39 @@ class SignupView(APIView):
             try:
                 existing_db_org = Organization.objects.get(name=prefixed_org_name)
                 db_org_already_existed = True
-                logger.warning(f"Organization {prefixed_org_name} already exists in Adviser database, continuing signup process")
+                logger.warning("Organization already exists in Adviser database, continuing signup process", org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
             except Organization.DoesNotExist:
                 existing_db_org = None
 
             # 4. Create user in Auth0 (if not already existing in Adviser DB)
             if not db_user_already_existed:
-                logger.info(f"Creating Auth0 user for email: {user_email}")
+                logger.info("Creating Auth0 user", user_email=user_email, endpoint="/api/v1/signup", method="POST")
                 try:
                     auth0_user_id = self._create_auth0_user(user_name, user_email, user_password)
-                    logger.debug(f"Auth0 user created with ID: {auth0_user_id}")
+                    logger.debug("Auth0 user created", user_email=user_email, auth0_user_id=auth0_user_id, endpoint="/api/v1/signup", method="POST")
                 except Exception as e:
                     if "user already exists" in str(e).lower():
-                        logger.warning(f"Auth0 user {user_email} already exists, fetching existing user ID")
+                        logger.warning("Auth0 user already exists, fetching existing user ID", user_email=user_email, endpoint="/api/v1/signup", method="POST")
                         try:
                             auth0_user_id = self._get_auth0_user_id_by_email(user_email)
-                            logger.info(f"Found existing Auth0 user ID: {auth0_user_id}")
+                            logger.info("Found existing Auth0 user ID", user_email=user_email, auth0_user_id=auth0_user_id, endpoint="/api/v1/signup", method="POST")
                         except Exception as fetch_error:
-                            logger.error(f"Failed to fetch existing Auth0 user ID for {user_email}: {str(fetch_error)}")
+                            logger.error("Failed to fetch existing Auth0 user ID", user_email=user_email, error=str(fetch_error), endpoint="/api/v1/signup", method="POST")
                             # Fallback - this should be avoided
                             auth0_user_id = f"auth0|{user_email}"
-                            logger.warning(f"Using fallback Auth0 ID: {auth0_user_id}")
+                            logger.warning("Using fallback Auth0 ID", user_email=user_email, auth0_user_id=auth0_user_id, endpoint="/api/v1/signup", method="POST")
                     else:
                         raise e
 
             # 5. Create Stripe customer (if not already existing)
             if not stripe_already_existed:
-                logger.info(f"Creating Stripe customer for user: {user_email}")
+                logger.info("Creating Stripe customer", user_email=user_email, endpoint="/api/v1/signup", method="POST")
                 try:
                     stripe_customer = self._create_stripe_customer(user_name, user_email, auth0_user_id)
-                    logger.debug(f"Stripe customer created with ID: {stripe_customer.id}")
+                    logger.debug("Stripe customer created", user_email=user_email, stripe_customer_id=stripe_customer.id, endpoint="/api/v1/signup", method="POST")
                 except Exception as e:
                     if "customer already exists" in str(e).lower() or "email already exists" in str(e).lower():
-                        logger.warning(f"Stripe customer for {user_email} already exists, continuing signup process")
+                        logger.warning("Stripe customer already exists, continuing signup process", user_email=user_email, endpoint="/api/v1/signup", method="POST")
                         # Re-fetch the existing customer
                         stripe_customers = stripe.Customer.list(email=user_email)
                         if stripe_customers.data:
@@ -147,21 +147,21 @@ class SignupView(APIView):
                 try:
                     self._update_auth0_user_metadata(auth0_user_id, stripe_customer.id)
                 except Exception as e:
-                    logger.warning(f"Failed to update Auth0 metadata for {user_email}: {str(e)}, continuing signup process")
+                    logger.warning("Failed to update Auth0 metadata, continuing signup process", user_email=user_email, error=str(e), endpoint="/api/v1/signup", method="POST")
 
             # Handle AWS account creation based on environment variables
             aws_cust_acct = os.environ.get("AWS_CUST_ACCT")
             aws_cust_req_id = os.environ.get("AWS_CUST_REQ_ID")
 
             if aws_cust_acct is None:
-                logger.error("AWS_CUST_ACCT environment variable is not set")
+                logger.error("AWS_CUST_ACCT environment variable is not set", user_email=user_email, endpoint="/api/v1/signup", method="POST")
                 return Response(
                     {"error": "AWS_CUST_ACCT environment variable is required but not assigned"},
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR
                 )
 
             if aws_cust_req_id is None:
-                logger.error("AWS_CUST_REQ_ID environment variable is not set")
+                logger.error("AWS_CUST_REQ_ID environment variable is not set", user_email=user_email, endpoint="/api/v1/signup", method="POST")
                 return Response(
                     {"error": "AWS_CUST_REQ_ID environment variable is required but not assigned"},
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -180,11 +180,11 @@ class SignupView(APIView):
                 )
                 aws_account_id = aws_result["account_id"]
                 aws_account_req_id = aws_result["aws_account_req_id"]
-                logger.info(f"Created AWS account: {aws_account_id} for org: {prefixed_org_name}")
-                logger.debug(f"AWS account request ID: {aws_account_req_id}")
+                logger.info("Created AWS account", user_email=user_email, aws_account_id=aws_account_id, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
+                logger.debug("AWS account request ID", user_email=user_email, aws_account_req_id=aws_account_req_id, endpoint="/api/v1/signup", method="POST")
             elif aws_cust_acct.lower() == "dynamic" or aws_cust_req_id.lower() == "dynamic":
                 # Both variables must be "dynamic" or both must be static
-                logger.error("AWS_CUST_ACCT and AWS_CUST_REQ_ID must both be 'dynamic' or both be static values")
+                logger.error("AWS_CUST_ACCT and AWS_CUST_REQ_ID must both be 'dynamic' or both be static values", user_email=user_email, endpoint="/api/v1/signup", method="POST")
                 return Response(
                     {"error": "AWS_CUST_ACCT and AWS_CUST_REQ_ID must both be 'dynamic' or both be static values"},
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -193,18 +193,18 @@ class SignupView(APIView):
                 # Use static AWS account values from environment variables
                 aws_account_id = aws_cust_acct.strip()
                 aws_account_req_id = aws_cust_req_id.strip()
-                logger.info(f"Using static AWS account: {aws_account_id} for org: {prefixed_org_name}")
-                logger.info(f"Using static AWS request ID: {aws_account_req_id} for org: {prefixed_org_name}")
+                logger.info("Using static AWS account", user_email=user_email, aws_account_id=aws_account_id, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
+                logger.info("Using static AWS request ID", user_email=user_email, aws_account_req_id=aws_account_req_id, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
 
                 if not aws_account_id:
-                    logger.error("AWS_CUST_ACCT environment variable is blank")
+                    logger.error("AWS_CUST_ACCT environment variable is blank", user_email=user_email, endpoint="/api/v1/signup", method="POST")
                     return Response(
                         {"error": "AWS_CUST_ACCT environment variable cannot be blank"},
                         status=status.HTTP_500_INTERNAL_SERVER_ERROR
                     )
 
                 if not aws_account_req_id:
-                    logger.error("AWS_CUST_REQ_ID environment variable is blank")
+                    logger.error("AWS_CUST_REQ_ID environment variable is blank", user_email=user_email, endpoint="/api/v1/signup", method="POST")
                     return Response(
                         {"error": "AWS_CUST_REQ_ID environment variable cannot be blank"},
                         status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -228,7 +228,7 @@ class SignupView(APIView):
 
             for var_name, var_value in azure_env_vars.items():
                 if var_value is None:
-                    logger.error(f"{var_name} environment variable is not set")
+                    logger.error("Azure environment variable is not set", user_email=user_email, variable_name=var_name, endpoint="/api/v1/signup", method="POST")
                     return Response(
                         {"error": f"{var_name} environment variable is required but not assigned"},
                         status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -244,8 +244,8 @@ class SignupView(APIView):
                     email=user_email
                 )
                 azure_subscription_id = azure_subscription_result["subscription_id"]
-                logger.info(f"Created Azure subscription: {azure_subscription_id} for org: {prefixed_org_name}")
-                logger.debug(f"Azure subscription details: {azure_subscription_result}")
+                logger.info("Created Azure subscription", user_email=user_email, azure_subscription_id=azure_subscription_id, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
+                logger.debug("Azure subscription details", user_email=user_email, azure_subscription_result=azure_subscription_result, endpoint="/api/v1/signup", method="POST")
 
                 # Create Azure application for the subscription
                 azure_app_result = azure_subscription_manager.create_azure_application(
@@ -258,10 +258,10 @@ class SignupView(APIView):
                 azure_role_assignment_id = azure_app_result["azure_role_assignment_id"]
                 azure_subscription_req_id = None  # Not used in current implementation
 
-                logger.info(f"Created Azure application: {azure_application_id} for org: {prefixed_org_name}")
+                logger.info("Created Azure application", user_email=user_email, azure_application_id=azure_application_id, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
             elif any(azure_dynamic_flags):
                 # Mixed dynamic/static values are not allowed
-                logger.error("All Azure environment variables must be 'dynamic' or all must be static values")
+                logger.error("All Azure environment variables must be 'dynamic' or all must be static values", user_email=user_email, endpoint="/api/v1/signup", method="POST")
                 return Response(
                     {"error": "All Azure environment variables must be 'dynamic' or all must be static values"},
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -275,11 +275,11 @@ class SignupView(APIView):
                 azure_application_id = azure_cust_application_id.strip()
                 azure_subscription_req_id = None  # This field is not used
 
-                logger.info(f"Using static Azure subscription: {azure_subscription_id} for org: {prefixed_org_name}")
-                logger.info(f"Using static Azure client secret: {azure_client_secret[:10]}... for org: {prefixed_org_name}")
-                logger.info(f"Using static Azure role assignment ID: {azure_role_assignment_id} for org: {prefixed_org_name}")
-                logger.info(f"Using static Azure service principal ID: {azure_service_principal_id} for org: {prefixed_org_name}")
-                logger.info(f"Using static Azure application ID: {azure_application_id} for org: {prefixed_org_name}")
+                logger.info("Using static Azure subscription", user_email=user_email, azure_subscription_id=azure_subscription_id, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
+                logger.info("Using static Azure client secret", user_email=user_email, azure_client_secret_preview=azure_client_secret[:10], org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
+                logger.info("Using static Azure role assignment ID", user_email=user_email, azure_role_assignment_id=azure_role_assignment_id, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
+                logger.info("Using static Azure service principal ID", user_email=user_email, azure_service_principal_id=azure_service_principal_id, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
+                logger.info("Using static Azure application ID", user_email=user_email, azure_application_id=azure_application_id, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
 
                 # Check all static values are non-blank
                 static_azure_vars = {
@@ -292,7 +292,7 @@ class SignupView(APIView):
 
                 for var_name, var_value in static_azure_vars.items():
                     if not var_value:
-                        logger.error(f"{var_name} environment variable is blank")
+                        logger.error("Azure environment variable is blank", user_email=user_email, variable_name=var_name, endpoint="/api/v1/signup", method="POST")
                         return Response(
                             {"error": f"{var_name} environment variable cannot be blank"},
                             status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -301,7 +301,7 @@ class SignupView(APIView):
             # 7. Create organization in Adviser database (if not already existing and user is new)
             if not db_org_already_existed and not db_user_already_existed:
                 org_status = "PENDING"  # Default status for new organizations
-                logger.debug(f"Creating organization with status: {org_status}")
+                logger.debug("Creating organization", user_email=user_email, org_name=prefixed_org_name, org_status=org_status, endpoint="/api/v1/signup", method="POST")
 
                 # Create organization using Django ORM
                 try:
@@ -319,10 +319,10 @@ class SignupView(APIView):
                         azure_subscription_req_id=azure_subscription_req_id,
                         status=org_status
                     )
-                    logger.debug(f"Organization created with ID: {new_org.id}")
+                    logger.debug("Organization created in database", org_id=new_org.id, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
                 except Exception as e:
                     if "duplicate" in str(e).lower() or "already exists" in str(e).lower():
-                        logger.warning(f"Organization {prefixed_org_name} already exists in Adviser database, continuing signup process")
+                        logger.warning("Organization already exists in Adviser database during creation, continuing signup process", org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
                         db_org_already_existed = True
                     else:
                         raise e
@@ -331,14 +331,14 @@ class SignupView(APIView):
             if db_user_already_existed:
                 # User was invited - use their existing organization
                 org = {"id": existing_db_user.org_id}
-                logger.info(f"Using existing organization ID {org['id']} for invited user {user_email}")
+                logger.info("Using existing organization for invited user", org_id=org['id'], user_email=user_email, endpoint="/api/v1/signup", method="POST")
             else:
                 # New user - get organization by name using Django ORM
                 try:
                     org_obj = Organization.objects.get(name=prefixed_org_name)
                     org = {"id": org_obj.id}
                 except Organization.DoesNotExist:
-                    logger.error(f"Organization {prefixed_org_name} not found after creation")
+                    logger.error("Organization not found after creation", org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
                     return Response(
                         {"error": "Organization creation failed"},
                         status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -354,12 +354,12 @@ class SignupView(APIView):
 
                 if (("integration" in user_email.lower() or "staging" in user_email.lower()) and "adviser.sh" in user_email.lower() and adviser_env == "stage" and adviser_phase == "BETA"):
                     user_status = "ACTIVE"
-                    logger.info(f"Auto-activating integration user: {user_email} (env: {adviser_env}, phase: {adviser_phase})")
-                    logger.debug(f"User status set to: {user_status}")
+                    logger.info("Auto-activating integration user", user_email=user_email, adviser_env=adviser_env, adviser_phase=adviser_phase, endpoint="/api/v1/signup", method="POST")
+                    logger.debug("User status set", user_email=user_email, user_status=user_status, endpoint="/api/v1/signup", method="POST")
                 elif ("integration" in user_email.lower() or "staging" in user_email.lower()) and "adviser.sh" in user_email.lower():
-                    logger.warning(f"Integration email detected but not auto-activating due to environment: {user_email} (env: {adviser_env}, phase: {adviser_phase})")
+                    logger.warning("Integration email detected but not auto-activating due to environment", user_email=user_email, adviser_env=adviser_env, adviser_phase=adviser_phase, endpoint="/api/v1/signup", method="POST")
 
-                logger.debug(f"User will be created with status: {user_status}")
+                logger.debug("User will be created with status", user_email=user_email, user_status=user_status, endpoint="/api/v1/signup", method="POST")
 
                 # Create user using Django ORM
                 try:
@@ -371,11 +371,10 @@ class SignupView(APIView):
                         roles='{}',
                         status=user_status
                     )
-                    logger.debug(f"User created in database with ID: {new_user.id}")
-                    logger.debug(f"User {user_email} created with status: {user_status} in org: {prefixed_org_name}")
+                    logger.debug("User created in database", user_id=new_user.id, user_email=user_email, user_status=user_status, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
                 except Exception as e:
                     if "duplicate" in str(e).lower() or "already exists" in str(e).lower():
-                        logger.warning(f"User {user_email} already exists in Adviser database, continuing signup process")
+                        logger.warning("User already exists in Adviser database, continuing signup process", user_email=user_email, endpoint="/api/v1/signup", method="POST")
                         db_user_already_existed = True
                     else:
                         raise e
@@ -389,16 +388,16 @@ class SignupView(APIView):
 
                 if (user_status == "PENDING" and ("integration" in user_email.lower() or "staging" in user_email.lower()) and "adviser.sh" in user_email.lower() and
                     adviser_env == "stage" and adviser_phase == "BETA"):
-                    logger.info(f"Auto-activating existing integration user: {user_email} (env: {adviser_env}, phase: {adviser_phase})")
+                    logger.info("Auto-activating existing integration user", user_email=user_email, adviser_env=adviser_env, adviser_phase=adviser_phase, endpoint="/api/v1/signup", method="POST")
 
                     # Update user status to ACTIVE (will be reverted if Auth0 verification fails)
                     # Update user status using Django ORM
                     try:
                         User.objects.filter(email=user_email).update(status="ACTIVE")
                         user_status = "ACTIVE"
-                        logger.info(f"Updated existing user {user_email} status to ACTIVE")
+                        logger.info("Updated existing user status to ACTIVE", user_email=user_email, endpoint="/api/v1/signup", method="POST")
                     except Exception as e:
-                        logger.warning(f"Failed to update user status for {user_email}: {str(e)}, continuing signup process")
+                        logger.warning("Failed to update user status, continuing signup process", user_email=user_email, error=str(e), endpoint="/api/v1/signup", method="POST")
 
             # 9. Auto-verify email for integration test users
             adviser_env = settings.ADVISER_ENV.lower()
@@ -407,40 +406,40 @@ class SignupView(APIView):
             # Check if this is an integration test user that should be auto-verified
             if ("staging" in user_email.lower() and "adviser.sh" in user_email.lower() and
                 adviser_env == "stage" and adviser_phase == "BETA"):
-                logger.info(f"Auto-verifying email for integration test user: {user_email} with Auth0 ID: {auth0_user_id}")
+                logger.info("Auto-verifying email for integration test user", user_email=user_email, auth0_user_id=auth0_user_id, endpoint="/api/v1/signup", method="POST")
                 try:
                     # Always try to verify email for integration users, whether new or existing
                     if auth0_user_id:
-                        logger.info(f"Calling Auth0 email verification API for user: {auth0_user_id}")
+                        logger.info("Calling Auth0 email verification API", user_email=user_email, auth0_user_id=auth0_user_id, endpoint="/api/v1/signup", method="POST")
                         self._verify_auth0_user_email(auth0_user_id)
-                        logger.info(f"Email auto-verified successfully for integration user: {user_email}")
+                        logger.info("Email auto-verified successfully for integration user", user_email=user_email, endpoint="/api/v1/signup", method="POST")
                     else:
-                        logger.error(f"Cannot auto-verify email - no Auth0 user ID available for {user_email}")
+                        logger.error("Cannot auto-verify email - no Auth0 user ID available", user_email=user_email, endpoint="/api/v1/signup", method="POST")
                         # Revert user status to PENDING if Auth0 verification fails
                         if db_user_already_existed and user_status == "ACTIVE":
                             self._revert_user_status_to_pending(user_email)
                             user_status = "PENDING"
                 except Exception as e:
-                    logger.error(f"Failed to auto-verify email for integration user {user_email}: {str(e)}, continuing signup process")
-                    logger.error(f"Full exception details: {e.__class__.__name__}: {str(e)}")
+                    logger.error("Failed to auto-verify email for integration user, continuing signup process", user_email=user_email, error=str(e), endpoint="/api/v1/signup", method="POST")
+                    logger.error("Full exception details", user_email=user_email, exception_class=e.__class__.__name__, error=str(e), endpoint="/api/v1/signup", method="POST")
 
                     # Revert user status to PENDING if Auth0 verification fails
                     if db_user_already_existed and user_status == "ACTIVE":
                         try:
                             self._revert_user_status_to_pending(user_email)
                             user_status = "PENDING"
-                            logger.info(f"Reverted user {user_email} status to PENDING due to Auth0 verification failure")
+                            logger.info("Reverted user status to PENDING due to Auth0 verification failure", user_email=user_email, endpoint="/api/v1/signup", method="POST")
                         except Exception as revert_error:
-                            logger.error(f"Failed to revert user status for {user_email}: {str(revert_error)}")
+                            logger.error("Failed to revert user status", user_email=user_email, error=str(revert_error), endpoint="/api/v1/signup", method="POST")
             else:
-                logger.info(f"Skipping email auto-verification for {user_email} - not a staging integration user (env: {adviser_env}, phase: {adviser_phase})")
+                logger.info("Skipping email auto-verification - not a staging integration user", user_email=user_email, adviser_env=adviser_env, adviser_phase=adviser_phase, endpoint="/api/v1/signup", method="POST")
 
             # 10. Assign beta-user role if in beta phase (only for new users in Adviser DB)
             if settings.ADVISER_PHASE.upper() == "BETA" and not db_user_already_existed:
                 try:
                     self._assign_auth0_role(auth0_user_id, "Beta-User")
                 except Exception as e:
-                    logger.warning(f"Failed to assign beta role to {user_email}: {str(e)}, continuing signup process")
+                    logger.warning("Failed to assign beta role, continuing signup process", user_email=user_email, error=str(e), endpoint="/api/v1/signup", method="POST")
 
             # 10. Return appropriate response based on what was created vs existed
             user_data = {
@@ -458,13 +457,13 @@ class SignupView(APIView):
             # Determine the appropriate response message
             if db_user_already_existed and db_org_already_existed and stripe_already_existed:
                 message = "User already exists. Nothing done."
-                logger.info(f"Signup verified for existing user: {user_email}.")
+                logger.info("Signup verified for existing user", user_email=user_email, endpoint="/api/v1/signup", method="POST")
             elif db_user_already_existed:
                 message = "User signup was partially-complete. Continued and completed."
-                logger.info(f"Partial signup completed for user: {user_email}.")
+                logger.info("Partial signup completed for user", user_email=user_email, endpoint="/api/v1/signup", method="POST")
             else:
                 message = "User signup completed successfully."
-                logger.info(f"New user created successfully: {user_email}")
+                logger.info("New user created successfully", user_email=user_email, endpoint="/api/v1/signup", method="POST")
 
             return Response({
                 "message": message,
@@ -472,9 +471,9 @@ class SignupView(APIView):
             }, status=status.HTTP_200_OK)
 
         except Exception as e:
-            logger.error(f"Error creating user: {str(e)}")
-            logger.error(f"User email: {user_email}, Org name: {user_organization_name}")
-            logger.debug(f"Full exception details: {e.__class__.__name__}: {str(e)}")
+            logger.error("Error creating user", user_email=user_email, error=str(e), endpoint="/api/v1/signup", method="POST")
+            logger.error("User signup error context", user_email=user_email, org_name=user_organization_name, endpoint="/api/v1/signup", method="POST")
+            logger.debug("Full exception details", user_email=user_email, exception_class=e.__class__.__name__, error=str(e), endpoint="/api/v1/signup", method="POST")
             return Response({"error": f"Internal Server Error: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     def _get_auth0_management_token(self):
@@ -491,12 +490,12 @@ class SignupView(APIView):
             )
 
             if response.status_code >= 400:
-                logger.error(f"Auth0 management token request failed: {response.status_code} - {response.text}")
+                logger.error("Auth0 management token request failed", status_code=response.status_code, response_text=response.text, endpoint="/api/v1/signup", method="POST")
                 raise Exception("Failed to get Auth0 management token")
 
             return response.json()["access_token"]
         except Exception as e:
-            logger.error(f"Error getting Auth0 management token: {str(e)}")
+            logger.error("Error getting Auth0 management token", error=str(e), endpoint="/api/v1/signup", method="POST")
             raise
 
     def _create_auth0_user(self, name, email, password):
@@ -520,13 +519,13 @@ class SignupView(APIView):
             )
 
             if response.status_code >= 400:
-                logger.error(f"Auth0 user creation failed: {response.status_code} - {response.text}")
+                logger.error("Auth0 user creation failed", status_code=response.status_code, response_text=response.text, endpoint="/api/v1/signup", method="POST")
                 raise Exception(f"Failed to create user in Auth0: {response.text}")
 
             return response.json()["user_id"]
 
         except Exception as e:
-            logger.error(f"Error creating Auth0 user: {str(e)}")
+            logger.error("Error creating Auth0 user", error=str(e), endpoint="/api/v1/signup", method="POST")
             raise
 
     def _create_stripe_customer(self, name, email, auth0_user_id):
@@ -545,7 +544,7 @@ class SignupView(APIView):
             return customer
 
         except stripe.error.StripeError as e:
-            logger.error(f"Stripe customer creation failed: {str(e)}")
+            logger.error("Stripe customer creation failed", error=str(e), endpoint="/api/v1/signup", method="POST")
             raise
 
     def _update_auth0_user_metadata(self, user_id, stripe_customer_id):
@@ -567,13 +566,13 @@ class SignupView(APIView):
             )
 
             if response.status_code >= 400:
-                logger.error(f"Auth0 user metadata update failed: {response.status_code} - {response.text}")
+                logger.error("Auth0 user metadata update failed", status_code=response.status_code, response_text=response.text, endpoint="/api/v1/signup", method="POST")
                 raise Exception(f"Failed to update Auth0 user metadata: {response.text}")
 
             return True
 
         except Exception as e:
-            logger.error(f"Error updating Auth0 user metadata: {str(e)}")
+            logger.error("Error updating Auth0 user metadata", error=str(e), endpoint="/api/v1/signup", method="POST")
             raise
 
     def _assign_auth0_role(self, user_id, role_name):
@@ -593,12 +592,12 @@ class SignupView(APIView):
             )
 
             if response.status_code >= 400:
-                logger.error(f"Auth0 role lookup failed: {response.status_code} - {response.text}")
+                logger.error("Auth0 role lookup failed", status_code=response.status_code, response_text=response.text, endpoint="/api/v1/signup", method="POST")
                 raise Exception(f"Failed to find Auth0 role: {response.text}")
 
             roles = response.json()
             if not roles:
-                logger.error(f"Auth0 role not found: {role_name}")
+                logger.error("Auth0 role not found", role_name=role_name, endpoint="/api/v1/signup", method="POST")
                 raise Exception(f"Role {role_name} not found in Auth0")
 
             role_id = roles[0]["id"]
@@ -616,13 +615,13 @@ class SignupView(APIView):
             )
 
             if response.status_code >= 400:
-                logger.error(f"Auth0 role assignment failed: {response.status_code} - {response.text}")
+                logger.error("Auth0 role assignment failed", status_code=response.status_code, response_text=response.text, endpoint="/api/v1/signup", method="POST")
                 raise Exception(f"Failed to assign role to Auth0 user: {response.text}")
 
             return True
 
         except Exception as e:
-            logger.error(f"Error assigning Auth0 role: {str(e)}")
+            logger.error("Error assigning Auth0 role", error=str(e), endpoint="/api/v1/signup", method="POST")
             raise
 
     def _verify_auth0_user_email(self, user_id):
@@ -642,14 +641,14 @@ class SignupView(APIView):
             )
 
             if response.status_code >= 400:
-                logger.error(f"Auth0 email verification failed: {response.status_code} - {response.text}")
+                logger.error("Auth0 email verification failed", status_code=response.status_code, response_text=response.text, endpoint="/api/v1/signup", method="POST")
                 raise Exception(f"Failed to verify Auth0 user email: {response.text}")
 
-            logger.debug(f"Auth0 user email verified successfully for user: {user_id}")
+            logger.debug("Auth0 user email verified successfully", user_id=user_id, endpoint="/api/v1/signup", method="POST")
             return True
 
         except Exception as e:
-            logger.error(f"Error verifying Auth0 user email: {str(e)}")
+            logger.error("Error verifying Auth0 user email", error=str(e), endpoint="/api/v1/signup", method="POST")
             raise
 
     def _revert_user_status_to_pending(self, user_email):
@@ -657,9 +656,9 @@ class SignupView(APIView):
         try:
             # Update user status using Django ORM
             User.objects.filter(email=user_email).update(status="PENDING")
-            logger.info(f"Reverted user {user_email} status to PENDING")
+            logger.info("Reverted user status to PENDING", user_email=user_email, endpoint="/api/v1/signup", method="POST")
         except Exception as e:
-            logger.error(f"Failed to revert user status for {user_email}: {str(e)}")
+            logger.error("Failed to revert user status", user_email=user_email, error=str(e), endpoint="/api/v1/signup", method="POST")
             raise
 
     def _get_auth0_user_id_by_email(self, email):
@@ -679,7 +678,7 @@ class SignupView(APIView):
             )
 
             if response.status_code >= 400:
-                logger.error(f"Auth0 user lookup failed: {response.status_code} - {response.text}")
+                logger.error("Auth0 user lookup failed", status_code=response.status_code, response_text=response.text, endpoint="/api/v1/signup", method="POST")
                 raise Exception(f"Failed to lookup Auth0 user: {response.text}")
 
             users = response.json()
@@ -688,9 +687,9 @@ class SignupView(APIView):
 
             # Return the first user's ID (should only be one)
             user_id = users[0]["user_id"]
-            logger.debug(f"Found Auth0 user ID {user_id} for email {email}")
+            logger.debug("Found Auth0 user ID", user_id=user_id, email=email, endpoint="/api/v1/signup", method="POST")
             return user_id
 
         except Exception as e:
-            logger.error(f"Error looking up Auth0 user by email: {str(e)}")
+            logger.error("Error looking up Auth0 user by email", error=str(e), endpoint="/api/v1/signup", method="POST")
             raise

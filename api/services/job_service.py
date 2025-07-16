@@ -94,7 +94,7 @@ class JobService:
             job = Job.objects.get(id=job_id)
             current_status = job.status
 
-            logger.debug(f"Updating job {job_id} from status '{current_status}' to '{db_status}'")
+            logger.debug("Updating job status", extra={"job_id": job_id, "current_status": current_status, "new_status": db_status, "operation": "status_update"})
 
             # Update status using Django ORM
             job.status = db_status
@@ -102,11 +102,11 @@ class JobService:
             # Set completed_at timestamp if job is finishing (SUCCESS or FAIL)
             if db_status in ['SUCCESS', 'FAIL']:
                 job.completed_at = timezone.now()
-                logger.debug(f"Setting completed_at timestamp for job {job_id}")
+                logger.debug("Setting completed_at timestamp", extra={"job_id": job_id, "operation": "set_completion_timestamp", "status": db_status})
 
             job.save()
 
-            logger.debug(f"Job {job_id} status updated successfully to '{db_status}'")
+            logger.debug("Job status updated successfully", extra={"job_id": job_id, "new_status": db_status, "operation": "status_update_complete"})
             return True
 
         except Job.DoesNotExist:

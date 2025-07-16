@@ -6,7 +6,7 @@ import requests
 from functools import wraps
 from django.http import JsonResponse
 
-from api.utils.logger import LoggerSingleton
+from api.utils.logger import get_structured_logger
 from ..models import User  # Adjust import based on your actual model location
 from ..utils import get_user_id_from_request  # Adjust import based on your actual utility location
 from ..utils import auth_utils
@@ -15,51 +15,133 @@ from ..utils import auth_utils
 def check_activated_user(view_func):
     @wraps(view_func)
     def _wrapped_view(request, *args, **kwargs):
-        logger = LoggerSingleton.get_logger()
+        logger = get_structured_logger()
         user_id = get_user_id_from_request(request)
-        logger.info(f"checkActivatedUser middleware triggered for User ID: {user_id}")
-        logger.debug(f"Request path: {request.path}, method: {request.method}")
+        logger.info("checkActivatedUser middleware triggered", extra={
+            "operation": "check_activated_user",
+            "middleware": "check_activated_user",
+            "user_id": user_id,
+            "request_path": request.path,
+            "request_method": request.method
+        })
 
         if not user_id:
-            logger.warning("checkActivatedUser: No user_id found in request")
+            logger.warning("checkActivatedUser: No user_id found in request", extra={
+                "operation": "check_activated_user",
+                "middleware": "check_activated_user",
+                "error": "no_user_id",
+                "request_path": request.path
+            })
             return JsonResponse({"error": "User not authenticated"}, status=401)
 
         try:
             user = User.objects.filter(id=user_id).first()
             if not user:
-                logger.error(f"checkActivatedUser: User {user_id} not found in database")
+                logger.error("checkActivatedUser: User not found in database", extra={
+                    "operation": "check_activated_user",
+                    "middleware": "check_activated_user",
+                    "user_id": user_id,
+                    "error": "user_not_found"
+                })
                 return JsonResponse({"error": "User not found"}, status=400)
 
-            logger.debug(f"checkActivatedUser: Found user {user.email} with status: '{user.status}'")
+            logger.debug("checkActivatedUser: Found user with status", extra={
+                "operation": "check_activated_user",
+                "middleware": "check_activated_user",
+                "user_id": user_id,
+                "user_email": user.email,
+                "user_status": user.status
+            })
 
             if user.status == "ACTIVE":
-                logger.debug(f"checkActivatedUser: User {user.email} is already ACTIVE, proceeding")
+                logger.debug("checkActivatedUser: User is already ACTIVE, proceeding", extra={
+                    "operation": "check_activated_user",
+                    "middleware": "check_activated_user",
+                    "user_id": user_id,
+                    "user_email": user.email,
+                    "user_status": user.status
+                })
                 return view_func(request, *args, **kwargs)
 
-            logger.debug(f"checkActivatedUser: User {user.email} status is '{user.status}', checking Auth0 email verification")
+            logger.debug("checkActivatedUser: User status is not ACTIVE, checking Auth0 email verification", extra={
+                "operation": "check_activated_user",
+                "middleware": "check_activated_user",
+                "user_id": user_id,
+                "user_email": user.email,
+                "user_status": user.status,
+                "auth0_check": True
+            })
 
-            logger.debug(f"checkActivatedUser: Getting Auth0 management token")
+            logger.debug("checkActivatedUser: Getting Auth0 management token", extra={
+                "operation": "check_activated_user",
+                "middleware": "check_activated_user",
+                "user_id": user_id,
+                "auth0_action": "get_management_token"
+            })
             token = auth_utils.get_management_token()
-            logger.debug(f"checkActivatedUser: Fetching Auth0 user data for {user.email}")
+            logger.debug("checkActivatedUser: Fetching Auth0 user data", extra={
+                "operation": "check_activated_user",
+                "middleware": "check_activated_user",
+                "user_id": user_id,
+                "user_email": user.email,
+                "auth0_action": "get_user_by_email"
+            })
             auth_user = auth_utils.get_user_by_email(user.email, token)
-            logger.debug(f"checkActivatedUser: Auth0 user data: {auth_user}")
+            logger.debug("checkActivatedUser: Auth0 user data retrieved", extra={
+                "operation": "check_activated_user",
+                "middleware": "check_activated_user",
+                "user_id": user_id,
+                "user_email": user.email,
+                "auth0_user_data": auth_user
+            })
 
             email_verified = auth_user.get("email_verified")
-            logger.debug(f"checkActivatedUser: Auth0 email_verified status for {user.email}: {email_verified}")
+            logger.debug("checkActivatedUser: Auth0 email_verified status", extra={
+                "operation": "check_activated_user",
+                "middleware": "check_activated_user",
+                "user_id": user_id,
+                "user_email": user.email,
+                "email_verified": email_verified
+            })
 
             if email_verified:
-                logger.debug(f"checkActivatedUser: Email verified, updating user {user.email} status to ACTIVE")
+                logger.debug("checkActivatedUser: Email verified, updating user status to ACTIVE", extra={
+                    "operation": "check_activated_user",
+                    "middleware": "check_activated_user",
+                    "user_id": user_id,
+                    "user_email": user.email,
+                    "status_change": "inactive_to_active"
+                })
                 user.status = "ACTIVE"
                 user.save()
-                logger.debug(f"checkActivatedUser: User {user.email} status updated to ACTIVE, proceeding to view")
+                logger.debug("checkActivatedUser: User status updated to ACTIVE, proceeding to view", extra={
+                    "operation": "check_activated_user",
+                    "middleware": "check_activated_user",
+                    "user_id": user_id,
+                    "user_email": user.email,
+                    "user_status": "ACTIVE",
+                    "status_updated": True
+                })
                 return view_func(request, *args, **kwargs)
             else:
-                logger.warning(f"checkActivatedUser: User {user.email} email is not verified in Auth0")
+                logger.warning("checkActivatedUser: User email is not verified in Auth0", extra={
+                    "operation": "check_activated_user",
+                    "middleware": "check_activated_user",
+                    "user_id": user_id,
+                    "user_email": user.email,
+                    "email_verified": False,
+                    "error": "email_not_verified"
+                })
                 return JsonResponse({"error": "User email is not verified"}, status=400)
 
         except Exception as e:
-            logger.error(f"checkActivatedUser middleware error for user {user_id}: {e}")
-            logger.debug(f"checkActivatedUser exception details: {e.__class__.__name__}: {str(e)}")
+            logger.error("checkActivatedUser middleware error", extra={
+                "operation": "check_activated_user",
+                "middleware": "check_activated_user",
+                "user_id": user_id,
+                "error": str(e),
+                "exception_type": e.__class__.__name__
+            })
             return JsonResponse({"error": "Failed to check user activation"}, status=500)
 
     return _wrapped_view

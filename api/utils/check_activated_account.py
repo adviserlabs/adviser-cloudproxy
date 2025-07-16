@@ -7,11 +7,11 @@ from functools import wraps
 
 from .aws_utils import aws_account_manager
 from .azure_utils import azure_subscription_manager
-from .logger import LoggerSingleton
+from .logger import get_structured_logger
 from ..models import User, Organization
 
 # Get logger instance
-logger = LoggerSingleton.get_logger()
+logger = get_structured_logger()
 
 def check_activated_account(view_func):
     """
@@ -30,8 +30,8 @@ def check_activated_account(view_func):
         user_id = None
 
         # # Log authentication details for debugging
-        # logger.debug(f"User object: {getattr(request, 'user', None)}")
-        # logger.debug(f"Auth object: {getattr(request, 'auth', None)}")
+        # logger.debug("User object details", operation="auth_extraction", service="auth", user_object=getattr(request, 'user', None))
+        # logger.debug("Auth object details", operation="auth_extraction", service="auth", auth_object=getattr(request, 'auth', None))
         #
         # # Get user ID from Django's user object
         # if hasattr(request, 'user') and request.user:
@@ -60,24 +60,24 @@ def check_activated_account(view_func):
                     # Just extract the sub claim without verification for this step
                     payload = jwt.get_unverified_claims(token)
                     user_id = payload.get('sub')
-                    logger.debug(f"Extracted user_id={user_id} directly from Authorization header")
+                    logger.debug("Extracted user_id directly from Authorization header", operation="auth_extraction", service="auth", user_id=user_id)
             except Exception as e:
-                logger.error(f"Error extracting user_id from Authorization header: {str(e)}")
+                logger.error("Error extracting user_id from Authorization header", operation="auth_extraction", service="auth", error=str(e))
 
         if not user_id:
-            logger.warning(f"Failed to extract user_id")
+            logger.warning("Failed to extract user_id", operation="auth_extraction", service="auth")
             return JsonResponse({"error": "Unauthorized"}, status=401)
         else:
-            logger.info(f"check_activated_account: Extracted user_id={user_id}")
+            logger.info("Extracted user_id for account activation check", operation="account_activation", service="auth", user_id=user_id)
 
         try:
             # Get the user and organization using Django ORM
-            logger.debug(f"check_activated_account: Checking User in DB {user_id} using Django ORM")
+            logger.debug("Checking User in DB using Django ORM", operation="account_activation", service="auth", user_id=user_id)
 
             # Find the user with organization data
             user_obj = User.objects.select_related('org').get(id=user_id)
-            
-            logger.debug(f"check_activated_account: Found user {user_obj.id} in org {user_obj.org.id}")
+
+            logger.debug("Found user in organization", operation="account_activation", service="auth", user_id=user_obj.id, org_id=user_obj.org.id)
 
             user = {
                 "id": user_obj.id,
@@ -86,7 +86,7 @@ def check_activated_account(view_func):
                 "aws_user_id": user_obj.aws_user_id
             }
 
-            logger.debug(f"check_activated_account: Found organization {user_obj.org.name} with status: '{user_obj.org.status}'")
+            logger.debug("Found organization", operation="account_activation", service="auth", org_name=user_obj.org.name, org_status=user_obj.org.status)
 
             organization = {
                 "id": user_obj.org.id,
@@ -103,10 +103,10 @@ def check_activated_account(view_func):
 
             # User has already activated the account
             if organization["status"] == "ACTIVE":
-                logger.debug(f"check_activated_account: Organization {organization['name']} is already ACTIVE, proceeding")
+                logger.debug("Organization is already ACTIVE, proceeding", operation="account_activation", service="auth", org_name=organization['name'])
                 return view_func(request, *args, **kwargs)
 
-            logger.debug(f"check_activated_account: Organization {organization['name']} status is '{organization['status']}', checking AWS account activation")
+            logger.debug("Organization needs activation, checking AWS account", operation="account_activation", service="auth", org_name=organization['name'], org_status=organization['status'])
 
             # Create azure application if needed
             azure_application = None
@@ -124,7 +124,7 @@ def check_activated_account(view_func):
                         "Microsoft.Storage"
                     )
                 except Exception as e:
-                    logger.error(f"Error creating Azure application: {str(e)}")
+                    logger.error("Error creating Azure application", operation="azure_app_creation", service="azure", error=str(e), org_name=organization['name'])
                     # Continue without failing the entire process
 
             # Create organizations client
@@ -132,11 +132,11 @@ def check_activated_account(view_func):
 
             # Get status of account creation
             try:
-                logger.debug(f"check_activated_account: Checking AWS account status for request ID: {organization['aws_account_req_id']}")
+                logger.debug("Checking AWS account status", operation="aws_account_check", service="aws", aws_account_req_id=organization['aws_account_req_id'])
                 describe_response = organizations_client.describe_create_account_status(
                     CreateAccountRequestId=organization["aws_account_req_id"]
                 )
-                logger.debug(f"check_activated_account: describeCommandResponse={describe_response}")
+                logger.debug("AWS account status response", operation="aws_account_check", service="aws", response=str(describe_response))
 
                 # Check state of account creation
                 account_status = describe_response.get('CreateAccountStatus', {})
@@ -145,7 +145,7 @@ def check_activated_account(view_func):
 
                 if state == 'SUCCEEDED' and account_id:
                     # Assume role
-                    logger.debug(f"check_activated_account: AWS account creation SUCCEEDED, assuming role of aws_account_id={account_id}")
+                    logger.debug("AWS account creation succeeded, assuming role", operation="aws_role_assumption", service="aws", account_id=account_id)
 
                     # Create STS client
                     sts_client = boto3.client('sts')
@@ -183,7 +183,7 @@ def check_activated_account(view_func):
                             )
                         except ClientError as e:
                             if e.response['Error']['Code'] == 'EntityAlreadyExists':
-                                logger.warning(f"IAM user {username} already exists in organization")
+                                logger.warning("IAM user already exists in organization", operation="iam_user_creation", service="aws", username=username)
                                 return JsonResponse({"error": "User with that name in that org already exists"}, status=409)
                             else:
                                 # Re-raise other AWS errors
@@ -192,14 +192,14 @@ def check_activated_account(view_func):
                         try:
                             # Update user in the database using Django ORM
                             aws_user_id = create_user_response['User']['UserId']
-                            logger.debug(f"check_activated_account: Created IAM user {username} with ID {aws_user_id}")
+                            logger.debug("Created IAM user", operation="iam_user_creation", service="aws", username=username, aws_user_id=aws_user_id)
 
                             # Update user with Django ORM
                             User.objects.filter(id=user_obj.id).update(aws_user_id=aws_user_id)
-                            logger.debug(f"check_activated_account: Updated user {user_obj.id} with aws_user_id {aws_user_id}")
+                            logger.debug("Updated user with AWS user ID", operation="user_update", service="database", user_id=user_obj.id, aws_user_id=aws_user_id)
 
                             # Update organization in the database
-                            logger.debug(f"check_activated_account: Updating organization {organization['name']} status to ACTIVE")
+                            logger.debug("Updating organization status to ACTIVE", operation="org_update", service="database", org_name=organization['name'])
                             # Update organization using Django ORM
                             org_update_fields = {
                                 "status": "ACTIVE",
@@ -217,42 +217,42 @@ def check_activated_account(view_func):
 
                             # Update organization
                             Organization.objects.filter(id=organization["id"]).update(**org_update_fields)
-                            logger.info(f"check_activated_account: Successfully activated organization {organization['name']} and user account")
+                            logger.info("Successfully activated organization and user account", operation="account_activation", service="auth", org_name=organization['name'], user_id=user_obj.id)
 
                             # Continue to the view
                             return view_func(request, *args, **kwargs)
 
                         except Exception as e:
-                            logger.error(f"Database error updating user/organization: {str(e)}")
+                            logger.error("Database error updating user/organization", operation="database_update", service="database", error=str(e))
                             logger.error(traceback.format_exc())
                             return JsonResponse({"error": "Failed to update database"}, status=500)
 
                     except ClientError as e:
-                        logger.error(f"Error assuming role or creating IAM user: {str(e)}")
+                        logger.error("Error assuming role or creating IAM user", operation="aws_role_assumption", service="aws", error=str(e))
                         return JsonResponse({"error": "Failed to setup AWS account"}, status=500)
 
                 elif state == 'FAILED':
-                    logger.error(f"check_activated_account: AWS account creation FAILED for organization {organization['name']}")
+                    logger.error("AWS account creation failed", operation="aws_account_creation", service="aws", org_name=organization['name'])
                     return JsonResponse({
                         "error": "Failed to create AWS account. Please contact support."
                     }, status=500)
 
                 else:
-                    logger.info(f"check_activated_account: AWS account creation still in progress (state: {state}) for organization {organization['name']}")
+                    logger.info("AWS account creation still in progress", operation="aws_account_creation", service="aws", state=state, org_name=organization['name'])
                     return JsonResponse({
                         "error": "Account not activated. Please try again later"
                     }, status=403)
 
             except ClientError as e:
-                logger.error(f"Error describing account creation status: {str(e)}")
+                logger.error("Error describing account creation status", operation="aws_account_check", service="aws", error=str(e))
                 return JsonResponse({"error": "Failed to check AWS account status"}, status=500)
 
         except User.DoesNotExist:
-            logger.error(f"check_activated_account: User with ID {user_id} not found in the database")
+            logger.error("User not found in database", operation="account_activation", service="database", user_id=user_id)
             return JsonResponse({"error": "User not found"}, status=400)
         except Exception as e:
-            logger.error(f"check_activated_account: Error for user {user_id}: {str(e)}")
-            logger.error(f"check_activated_account: Exception details: {e.__class__.__name__}: {str(e)}")
+            logger.error("Error in account activation check", operation="account_activation", service="auth", user_id=user_id, error=str(e))
+            logger.error("Exception details in account activation", operation="account_activation", service="auth", exception_type=e.__class__.__name__, error=str(e))
             logger.error(traceback.format_exc())
             return JsonResponse({"error": "Internal Server Error"}, status=500)
 

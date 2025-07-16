@@ -5,7 +5,7 @@ from rest_framework import status
 from django.http import StreamingHttpResponse
 from django.conf import settings
 from ..serializers import ClusterCreateSerializer
-from ..utils.logger import LoggerSingleton, filter_subprocess_output_regex
+from ..utils.logger import get_structured_logger, filter_subprocess_output_regex
 from ..utils.pool_runner import run_with_env_to_file_cluster_create
 from ..utils.file_utils import unzip_and_rename
 from .. import process_pool
@@ -56,8 +56,8 @@ class ClusterCreateView(APIView):
         serializer = ClusterCreateSerializer(data=request.data)
         if serializer.is_valid():
             cluster_info = serializer.validated_data
-            logger = LoggerSingleton.get_logger()
-            logger.info(f"Cluster info: {cluster_info}")
+            logger = get_structured_logger()
+            logger.info("Cluster info received", cluster_info=cluster_info, user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
 
             # Get AWS credentials from local service
             try:
@@ -65,14 +65,13 @@ class ClusterCreateView(APIView):
 
                 # DEBUG: Log the authenticated user details
                 if settings.DEBUG:
-                    logger.debug(f"CLUSTER_CREATE - Authenticated user_id: {user_id}")
-                    logger.debug(f"CLUSTER_CREATE - JWT token 'sub': {getattr(request.auth, 'payload', {}).get('sub', 'N/A')}")
-                    logger.debug(f"CLUSTER_CREATE - About to lookup credentials for user: {user_id}")
+                    logger.debug("CLUSTER_CREATE - Authenticated user details", user_id=user_id, jwt_sub=getattr(request.auth, 'payload', {}).get('sub', 'N/A'), endpoint="/api/v1/clusters/create", method="POST")
+                    logger.debug("CLUSTER_CREATE - About to lookup credentials", user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
 
                 aws_credentials = aws_service.get_aws_credentials(user_id)
-                logger.info(f"AWS credentials: {aws_credentials}")
+                logger.info("AWS credentials retrieved", user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
             except Exception as e:
-                logger.error(f"Failed to get AWS credentials: {str(e)}")
+                logger.error("Failed to get AWS credentials", user_id=user_id, error=str(e), endpoint="/api/v1/clusters/create", method="POST")
                 return Response({"error": "Failed to get AWS credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
             # Get Azure credentials from local service
@@ -81,12 +80,10 @@ class ClusterCreateView(APIView):
 
                 # DEBUG: Log the organization and subscription details
                 if settings.DEBUG:
-                    logger.debug(f"CLUSTER_CREATE - Retrieved Azure credentials for user {user_id}")
-                    logger.debug(f"CLUSTER_CREATE - Azure subscription ID: {azure_credentials.get('azureSubscriptionId', 'N/A')}")
-                    logger.debug(f"CLUSTER_CREATE - Azure client ID: {azure_credentials.get('azureClientId', 'N/A')}")
+                    logger.debug("CLUSTER_CREATE - Retrieved Azure credentials", user_id=user_id, azure_subscription_id=azure_credentials.get('azureSubscriptionId', 'N/A'), azure_client_id=azure_credentials.get('azureClientId', 'N/A'), endpoint="/api/v1/clusters/create", method="POST")
 
             except Exception as e:
-                logger.error(f"Failed to get Azure credentials: {str(e)}")
+                logger.error("Failed to get Azure credentials", user_id=user_id, error=str(e), endpoint="/api/v1/clusters/create", method="POST")
                 return Response({"error": "Failed to get Azure credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
             env_vars = {"AWS_ACCESS_KEY_ID": aws_credentials['accessKeyId'],
@@ -113,11 +110,11 @@ class ClusterCreateView(APIView):
                     instance_count=instance_count,
                     image_id=cluster_info.get('image_id', None)
                 )
-                logger.info(f"Cluster to be created: {cluster}")
+                logger.info("Cluster to be created", cluster=cluster, user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
                 cluster_id = cluster['id']
                 cluster_name = cluster['name']
             except Exception as e:
-                logger.error(f"Failed to create cluster: {str(e)}")
+                logger.error("Failed to create cluster", user_id=user_id, error=str(e), endpoint="/api/v1/clusters/create", method="POST")
                 return Response({"error": "Failed to create cluster"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
             # Save the uploaded zip file
@@ -134,7 +131,7 @@ class ClusterCreateView(APIView):
 
             def on_process_complete(exit_code):
                 # This function will be called after the process completes
-                logger.info(f"Cluster creation process completed for {cluster_name}")
+                logger.info("Cluster creation process completed", cluster_name=cluster_name, cluster_id=cluster_id, user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
 
                 if exit_code != 0:
                     new_status = "DELETED"
@@ -144,9 +141,9 @@ class ClusterCreateView(APIView):
                 # Update the cluster status in the local database
                 try:
                     cluster_service.update_cluster_status(cluster_id, new_status)
-                    logger.info(f"Cluster status updated to {new_status} for {cluster_id}")
+                    logger.info("Cluster status updated", cluster_id=cluster_id, new_status=new_status, user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
                 except Exception as e:
-                    logger.error(f"Failed to update cluster status to {new_status} for {cluster_id}: {str(e)}")
+                    logger.error("Failed to update cluster status", cluster_id=cluster_id, new_status=new_status, user_id=user_id, error=str(e), endpoint="/api/v1/clusters/create", method="POST")
             def log_stream():
                 # Get instance_count or use default value of 1
                 instance_count = cluster_info.get('instance_count', 1)

@@ -9,9 +9,9 @@ from azure.mgmt.resource import ResourceManagementClient
 from azure.mgmt.billing import BillingManagementClient
 from azure.mgmt.authorization import AuthorizationManagementClient
 from django.conf import settings
-from ..utils.logger import LoggerSingleton
+from ..utils.logger import get_structured_logger
 
-logger = LoggerSingleton.get_logger()
+logger = get_structured_logger()
 
 def sanitize_azure_name(name):
     """
@@ -38,7 +38,7 @@ class AzureSubscriptionManager:
             client_secret = os.environ.get('AZURE_CLIENT_SECRET')
 
             if not all([tenant_id, client_id, client_secret]):
-                logger.error("Missing Azure credentials in environment")
+                logger.error("Missing Azure credentials in environment", operation="azure_init", service="azure")
                 raise ValueError("Azure credentials not properly configured")
 
             # Create credential object
@@ -51,16 +51,16 @@ class AzureSubscriptionManager:
             # Get the subscription ID from environment
             subscription_id = os.environ.get('AZURE_SUBSCRIPTION_ID')
             if not subscription_id:
-                logger.warning("AZURE_SUBSCRIPTION_ID not set, using default subscription ID")
+                logger.warning("AZURE_SUBSCRIPTION_ID not set, using default subscription ID", operation="azure_init", service="azure")
                 subscription_id = "00000000-0000-0000-0000-000000000000"
 
             # Initialize the clients
             self.subscription_client = SubscriptionClient(self.credential)
             self.billing_client = BillingManagementClient(self.credential, subscription_id=subscription_id)
 
-            logger.debug("Azure clients initialized successfully")
+            logger.debug("Azure clients initialized successfully", operation="azure_init", service="azure")
         except Exception as e:
-            logger.error(f"Failed to initialize Azure clients: {str(e)}")
+            logger.error("Failed to initialize Azure clients", operation="azure_init", service="azure", error=str(e))
             raise
 
     def create_subscription(self, organization_name, email):
@@ -81,7 +81,7 @@ class AzureSubscriptionManager:
             # Check if Azure is disabled
             is_azure_enabled = os.environ.get("ENABLE_AZURE", "True").lower() == "true"
             if not is_azure_enabled:
-                logger.info("Azure is disabled. Returning mock subscription ID")
+                logger.info("Azure is disabled. Returning mock subscription ID", operation="azure_subscription_create", service="azure")
                 mock_subscription_id = f"mock-subscription-{uuid.uuid4()}"
                 return {
                     "subscription_id": mock_subscription_id,
@@ -104,7 +104,7 @@ class AzureSubscriptionManager:
             response = requests.get(billing_accounts_url, headers=headers)
 
             if response.status_code != 200:
-                logger.error(f"Failed to get billing accounts: {response.status_code} - {response.text}")
+                logger.error("Failed to get billing accounts", operation="azure_billing_accounts", service="azure", status_code=response.status_code, response=response.text)
                 raise Exception(f"Failed to get billing accounts: {response.status_code}")
 
             billing_accounts = response.json()
@@ -112,14 +112,14 @@ class AzureSubscriptionManager:
                 raise Exception("No billing accounts found")
 
             billing_account = billing_accounts['value'][0]
-            logger.debug(f"Using billing account: {billing_account['name']}")
+            logger.debug("Using billing account", operation="azure_billing_accounts", service="azure", billing_account=billing_account['name'])
 
             # 2. Get billing profiles
             billing_profiles_url = f"https://management.azure.com/providers/Microsoft.Billing/billingaccounts/{billing_account['name']}/billingprofiles/?api-version=2020-05-01"
             response = requests.get(billing_profiles_url, headers=headers)
 
             if response.status_code != 200:
-                logger.error(f"Failed to get billing profiles: {response.status_code} - {response.text}")
+                logger.error("Failed to get billing profiles", operation="azure_billing_profiles", service="azure", status_code=response.status_code, response=response.text)
                 raise Exception(f"Failed to get billing profiles: {response.status_code}")
 
             billing_profiles = response.json()
@@ -127,14 +127,14 @@ class AzureSubscriptionManager:
                 raise Exception("No billing profiles found")
 
             billing_profile = billing_profiles['value'][0]
-            logger.debug(f"Using billing profile: {billing_profile['name']}")
+            logger.debug("Using billing profile", operation="azure_billing_profiles", service="azure", billing_profile=billing_profile['name'])
 
             # 3. Get invoice sections
             invoice_sections_url = f"https://management.azure.com{billing_profile['id']}/invoicesections?api-version=2020-05-01"
             response = requests.get(invoice_sections_url, headers=headers)
 
             if response.status_code != 200:
-                logger.error(f"Failed to get invoice sections: {response.status_code} - {response.text}")
+                logger.error("Failed to get invoice sections", operation="azure_invoice_sections", service="azure", status_code=response.status_code, response=response.text)
                 raise Exception(f"Failed to get invoice sections: {response.status_code}")
 
             invoice_sections = response.json()
@@ -142,7 +142,7 @@ class AzureSubscriptionManager:
                 raise Exception("No invoice sections found")
 
             invoice_section = invoice_sections['value'][0]
-            logger.debug(f"Using invoice section: {invoice_section['name']}")
+            logger.debug("Using invoice section", operation="azure_invoice_sections", service="azure", invoice_section=invoice_section['name'])
 
             # 4. Create subscription
             alias_id = str(uuid.uuid4())
@@ -159,7 +159,7 @@ class AzureSubscriptionManager:
             response = requests.put(create_subscription_url, json=subscription_data, headers=headers)
 
             if response.status_code not in [200, 201, 202]:
-                logger.error(f"Failed to create subscription: {response.status_code} - {response.text}")
+                logger.error("Failed to create subscription", operation="azure_subscription_create", service="azure", status_code=response.status_code, response=response.text)
                 raise Exception(f"Failed to create subscription: {response.status_code}")
 
             # The subscription creation is asynchronous
@@ -172,12 +172,12 @@ class AzureSubscriptionManager:
 
                 # Poll for completion
                 for _ in range(10):  # Try for a reasonable number of times
-                    logger.debug(f"Polling subscription creation status")
+                    logger.debug("Polling subscription creation status", operation="azure_subscription_create", service="azure")
                     status_response = requests.get(status_url, headers=headers)
 
                     if status_response.status_code == 200:
                         subscription_result = status_response.json()
-                        logger.info(f"Subscription created: {subscription_result}")
+                        logger.info("Subscription created successfully", operation="azure_subscription_create", service="azure", subscription_result=str(subscription_result))
                         break
 
                     # Not complete yet, wait a bit
@@ -194,7 +194,7 @@ class AzureSubscriptionManager:
             if not subscription_id:
                 raise Exception("No subscription ID in response")
 
-            logger.info(f"Successfully created Azure subscription: {subscription_id}")
+            logger.info("Successfully created Azure subscription", operation="azure_subscription_create", service="azure", subscription_id=subscription_id)
 
             # 5. Create a resource group for the new subscription
             # Wait a bit for the subscription to be ready for resource group creation
@@ -220,9 +220,9 @@ class AzureSubscriptionManager:
                         }
                     }
                 )
-                logger.info(f"Created resource group: {resource_group.name}")
+                logger.info("Created resource group", operation="azure_resource_group_create", service="azure", resource_group_name=resource_group.name)
             except Exception as e:
-                logger.error(f"Failed to create resource group: {str(e)}")
+                logger.error("Failed to create resource group", operation="azure_resource_group_create", service="azure", error=str(e))
                 # Continue with the subscription ID even if resource group creation fails
                 resource_group_name = ""
 
@@ -232,7 +232,7 @@ class AzureSubscriptionManager:
             }
 
         except Exception as e:
-            logger.error(f"Error creating Azure subscription: {str(e)}")
+            logger.error("Error creating Azure subscription", operation="azure_subscription_create", service="azure", error=str(e))
             raise
 
     def create_azure_application(self, org_name, subscription_id):
@@ -249,7 +249,7 @@ class AzureSubscriptionManager:
         # Check if Azure is disabled
         is_azure_enabled = os.environ.get("ENABLE_AZURE", "True").lower() == "true"
         if not is_azure_enabled:
-            logger.info("Azure is disabled. Returning mock application details")
+            logger.info("Azure is disabled. Returning mock application details", operation="azure_app_create", service="azure")
             mock_app_id = f"mock-app-{uuid.uuid4()}"
             mock_principal_id = f"mock-principal-{uuid.uuid4()}"
             mock_secret = f"mock-secret-{uuid.uuid4()}"
@@ -281,7 +281,7 @@ class AzureSubscriptionManager:
 
             # Get token for Microsoft Graph API
             token = credential.get_token("https://graph.microsoft.com/.default")
-            logger.info(f"Got token for Graph API: {token.token[:10]}...")
+            logger.info("Got token for Graph API", operation="azure_app_create", service="azure", token_prefix=token.token[:10])
 
             # Create an Application
             headers = {
@@ -302,11 +302,11 @@ class AzureSubscriptionManager:
             )
 
             if create_app_response.status_code != 201:
-                logger.error(f"Failed to create application: {create_app_response.status_code} - {create_app_response.text}")
+                logger.error("Failed to create application", operation="azure_app_create", service="azure", status_code=create_app_response.status_code, response=create_app_response.text)
                 raise Exception("Failed to create Azure application")
 
             create_app_data = create_app_response.json()
-            logger.info(f"Created application: {create_app_data}")
+            logger.info("Created application", operation="azure_app_create", service="azure", app_data=str(create_app_data))
 
             # Create a Service Principal for the Application
             create_sp_url = "https://graph.microsoft.com/beta/servicePrincipals"
@@ -321,11 +321,11 @@ class AzureSubscriptionManager:
             )
 
             if create_sp_response.status_code != 201:
-                logger.error(f"Failed to create service principal: {create_sp_response.status_code} - {create_sp_response.text}")
+                logger.error("Failed to create service principal", operation="azure_service_principal_create", service="azure", status_code=create_sp_response.status_code, response=create_sp_response.text)
                 raise Exception("Failed to create Azure service principal")
 
             create_sp_data = create_sp_response.json()
-            logger.info(f"Created service principal: {create_sp_data}")
+            logger.info("Created service principal", operation="azure_service_principal_create", service="azure", sp_data=str(create_sp_data))
 
             # Add a Client Secret to the Application
             add_password_url = f"https://graph.microsoft.com/beta/applications/{create_app_data['id']}/addPassword"
@@ -340,11 +340,11 @@ class AzureSubscriptionManager:
             )
 
             if add_password_response.status_code != 200:
-                logger.error(f"Failed to add password: {add_password_response.status_code} - {add_password_response.text}")
+                logger.error("Failed to add password", operation="azure_password_add", service="azure", status_code=add_password_response.status_code, response=add_password_response.text)
                 raise Exception("Failed to add password to Azure application")
 
             add_password_data = add_password_response.json()
-            logger.info(f"Added password: {add_password_data}")
+            logger.info("Added password", operation="azure_password_add", service="azure", password_data=str(add_password_data))
 
             # Get service principal object ID and app ID
             object_id = create_sp_data["id"]
@@ -374,7 +374,7 @@ class AzureSubscriptionManager:
                     default_credential
                 )
             except Exception as e:
-                logger.error(f"Failed to create Storage Contributor role assignment: {str(e)}")
+                logger.error("Failed to create Storage Contributor role assignment", operation="azure_role_assignment", service="azure", error=str(e))
                 # Continue even if this fails
 
             return {
@@ -385,7 +385,7 @@ class AzureSubscriptionManager:
             }
 
         except Exception as e:
-            logger.error(f"Error creating Azure application: {str(e)}")
+            logger.error("Error creating Azure application", operation="azure_app_create", service="azure", error=str(e))
             raise
 
     def create_azure_role_assignment(self, object_id, subscription_id, role_id, credential):
@@ -404,7 +404,7 @@ class AzureSubscriptionManager:
         # Check if Azure is disabled
         is_azure_enabled = os.environ.get("ENABLE_AZURE", "True").lower() == "true"
         if not is_azure_enabled:
-            logger.info("Azure is disabled. Returning mock role assignment")
+            logger.info("Azure is disabled. Returning mock role assignment", operation="azure_role_assignment", service="azure")
             return {
                 "name": f"mock-role-assignment-{uuid.uuid4()}",
                 "id": f"mock-id-{uuid.uuid4()}",
@@ -433,7 +433,7 @@ class AzureSubscriptionManager:
                 parameters=parameters
             )
 
-            logger.info(f"Role assignment result: {role_assignment_result}")
+            logger.info("Role assignment result", operation="azure_role_assignment", service="azure", role_assignment_result=str(role_assignment_result))
 
             # Convert response to dictionary for consistent return format
             return {
@@ -443,7 +443,7 @@ class AzureSubscriptionManager:
             }
 
         except Exception as e:
-            logger.error(f"Error creating Azure role assignment: {str(e)}")
+            logger.error("Error creating Azure role assignment", operation="azure_role_assignment", service="azure", error=str(e))
             raise Exception(f"Failed to create role assignment: {str(e)}")
 
     def register_subscription_with_resource(self, subscription_id, namespace):
@@ -460,7 +460,7 @@ class AzureSubscriptionManager:
         # Check if Azure is disabled
         is_azure_enabled = os.environ.get("ENABLE_AZURE", "True").lower() == "true"
         if not is_azure_enabled:
-            logger.info("Azure is disabled. Not registering subscription")
+            logger.info("Azure is disabled. Not registering subscription", operation="azure_resource_provider_register", service="azure")
             return
 
         try:
@@ -479,14 +479,14 @@ class AzureSubscriptionManager:
             response = requests.post(registration_url, json={}, headers=headers)
 
             if response.status_code not in [200, 201, 202]:
-                logger.error(f"Failed to register subscription with resource provider: {response.status_code} - {response.text}")
+                logger.error("Failed to register subscription with resource provider", operation="azure_resource_provider_register", service="azure", status_code=response.status_code, response=response.text)
                 raise Exception(f"Failed to register subscription with {namespace}")
 
             registration_data = response.json()
-            logger.info(f"Registration response: {registration_data}")
+            logger.info("Registration response", operation="azure_resource_provider_register", service="azure", registration_data=str(registration_data))
 
         except Exception as e:
-            logger.error(f"Error registering subscription with resource provider: {str(e)}")
+            logger.error("Error registering subscription with resource provider", operation="azure_resource_provider_register", service="azure", error=str(e))
             raise
 
 # Singleton instance

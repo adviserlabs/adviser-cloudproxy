@@ -38,12 +38,43 @@ echo ""
 echo "Running integration tests..."
 cd "$SCRIPT_DIR"
 
+# Track overall success
+OVERALL_SUCCESS=0
+
+# Run API integration tests
+echo "=== API Integration Tests ==="
 if python3 integration_tests.py "$URL"; then
-    echo ""
+    echo "✅ API integration tests passed!"
+    API_SUCCESS=0
+else
+    echo "❌ API integration tests failed!"
+    API_SUCCESS=1
+    OVERALL_SUCCESS=1
+fi
+
+echo ""
+
+# Run logging integration tests
+echo "=== Logging Integration Tests ==="
+if python3 test_logging_integration.py; then
+    echo "✅ Logging integration tests passed!"
+    LOGGING_SUCCESS=0
+else
+    echo "❌ Logging integration tests failed!"
+    LOGGING_SUCCESS=1
+    OVERALL_SUCCESS=1
+fi
+
+echo ""
+echo "=== Test Summary ==="
+echo "API Integration Tests: $([ $API_SUCCESS -eq 0 ] && echo "PASSED" || echo "FAILED")"
+echo "Logging Integration Tests: $([ $LOGGING_SUCCESS -eq 0 ] && echo "PASSED" || echo "FAILED")"
+echo ""
+
+if [ $OVERALL_SUCCESS -eq 0 ]; then
     echo "✅ All integration tests passed!"
     exit 0
 else
-    echo ""
     echo "❌ Some integration tests failed!"
     exit 1
 fi

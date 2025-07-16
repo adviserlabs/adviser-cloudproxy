@@ -1,8 +1,8 @@
 import stripe
 from django.conf import settings
-from ..utils.logger import LoggerSingleton
+from ..utils.logger import get_structured_logger
 
-logger = LoggerSingleton.get_logger()
+logger = get_structured_logger()
 
 class StripeService:
     """Utility service for Stripe payment processing."""
@@ -21,11 +21,11 @@ class StripeService:
         stripe_key = getattr(settings, 'STRIPE_SECRET_KEY', None)
 
         if not stripe_key:
-            logger.error("STRIPE_SECRET_KEY not found in settings")
+            logger.error("STRIPE_SECRET_KEY not found in settings", operation="stripe_init", service="stripe")
             raise ValueError("STRIPE_SECRET_KEY not found in settings")
 
         stripe.api_key = stripe_key
-        logger.debug("Stripe service initialized")
+        logger.debug("Stripe service initialized", operation="stripe_init", service="stripe")
 
     def create_payment_method(self, card_number, exp_month, exp_year, cvc, name, email):
         """Create a new payment method in Stripe."""
@@ -45,7 +45,7 @@ class StripeService:
             )
             return payment_method
         except stripe.error.StripeError as e:
-            logger.error(f"Stripe payment method creation failed: {str(e)}")
+            logger.error("Stripe payment method creation failed", operation="create_payment_method", service="stripe", error=str(e), customer_email=email)
             raise
 
     def attach_payment_method(self, payment_method_id, customer_id):
@@ -56,7 +56,7 @@ class StripeService:
                 customer=customer_id,
             )
         except stripe.error.StripeError as e:
-            logger.error(f"Stripe payment method attachment failed: {str(e)}")
+            logger.error("Stripe payment method attachment failed", operation="attach_payment_method", service="stripe", error=str(e), payment_method_id=payment_method_id, customer_id=customer_id)
             raise
 
     def detach_payment_method(self, payment_method_id):
@@ -64,7 +64,7 @@ class StripeService:
         try:
             return stripe.PaymentMethod.detach(payment_method_id)
         except stripe.error.StripeError as e:
-            logger.error(f"Stripe payment method detachment failed: {str(e)}")
+            logger.error("Stripe payment method detachment failed", operation="detach_payment_method", service="stripe", error=str(e), payment_method_id=payment_method_id)
             raise
 
     def list_payment_methods(self, customer_id, type="card"):
@@ -75,7 +75,7 @@ class StripeService:
                 type=type,
             )
         except stripe.error.StripeError as e:
-            logger.error(f"Stripe payment method listing failed: {str(e)}")
+            logger.error("Stripe payment method listing failed", operation="list_payment_methods", service="stripe", error=str(e), customer_id=customer_id, type=type)
             raise
 
     def get_customer(self, customer_id):
@@ -83,7 +83,7 @@ class StripeService:
         try:
             return stripe.Customer.retrieve(customer_id)
         except stripe.error.StripeError as e:
-            logger.error(f"Stripe customer retrieval failed: {str(e)}")
+            logger.error("Stripe customer retrieval failed", operation="get_customer", service="stripe", error=str(e), customer_id=customer_id)
             raise
 
     def create_customer(self, email, name):
@@ -94,5 +94,5 @@ class StripeService:
                 name=name,
             )
         except stripe.error.StripeError as e:
-            logger.error(f"Stripe customer creation failed: {str(e)}")
+            logger.error("Stripe customer creation failed", operation="create_customer", service="stripe", error=str(e), customer_email=email)
             raise

@@ -1,70 +1,305 @@
-import logging
 import os
 import re
+import sys
+from loguru import logger
+from typing import Dict, Any, Optional
 
-class ConditionalFormatter(logging.Formatter):
-    def format(self, record):
-        # Get request ID if available
-        request_id_suffix = ""
+
+class SensitiveDataFilter:
+    """Filter for detecting and redacting sensitive data from log messages."""
+
+    @staticmethod
+    def _should_skip_filtering() -> bool:
+        """Check if sensitive data filtering should be skipped based on environment."""
         try:
-            # Import here to avoid circular imports
-            from ..middleware import get_current_request_id
-            request_id = get_current_request_id()
-            if request_id:
-                request_id_suffix = f" (req:{request_id})"
+            from django.conf import settings
+            adviser_env = getattr(settings, 'ADVISER_ENV', None)
+            return adviser_env in ['stage', 'dev']
         except ImportError:
-            pass
+            # If Django is not available, check environment variable directly
+            return os.getenv('ADVISER_ENV') in ['stage', 'dev']
 
-        if record.levelno == logging.DEBUG:
-            # Include filename:line for DEBUG
-            formatter = logging.Formatter(
-                f'%(levelname)s %(asctime)s [%(filename)s:%(lineno)d] %(message)s{request_id_suffix}',
-                datefmt='%Y-%m-%d %H:%M:%S'
-            )
-        else:
-            # Exclude filename:line for other levels
-            formatter = logging.Formatter(
-                f'%(levelname)s %(asctime)s %(message)s{request_id_suffix}',
-                datefmt='%Y-%m-%d %H:%M:%S'
-            )
-        return formatter.format(record)
+    SENSITIVE_PATTERNS = [
+        # API Keys and Tokens
+        (r'(?i)(api[_-]?key|token|secret|password|pass|pwd)["\'\s]*[=:]["\'\s]*([a-zA-Z0-9_\-+/=]{8,})', r'\1=***REDACTED***'),
 
-class LoggerSingleton:
+        # AWS Access Keys
+        (r'(AKIA[0-9A-Z]{16})', r'***REDACTED_AWS_ACCESS_KEY***'),
+        (r'([0-9a-zA-Z/+]{40})', r'***REDACTED_AWS_SECRET_KEY***'),
+
+        # Generic secret patterns - Bearer tokens
+        (r'(?i)(bearer\s+)([a-zA-Z0-9_\-+/=\.]{20,})', r'\1***REDACTED***'),
+        (r'(?i)(authorization:\s*bearer\s+)([a-zA-Z0-9_\-+/=\s\.]{20,})', r'\1***REDACTED***'),
+
+        # Credit Card Numbers (basic patterns)
+        (r'(\d{4}[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4})', r'***REDACTED_CC***'),
+
+        # SSH Keys
+        (r'(-----BEGIN [A-Z\s]+PRIVATE KEY-----[\s\S]*?-----END [A-Z\s]+PRIVATE KEY-----)', r'***REDACTED_SSH_KEY***'),
+
+        # Database connection strings
+        (r'(?i)(postgres|mysql|mongodb)://[^:\s]+:[^@\s]+@', r'\1://***REDACTED***:***REDACTED***@'),
+
+        # JWT Tokens (comprehensive patterns)
+        (r'(eyJ[a-zA-Z0-9_\-+/=]+\.[a-zA-Z0-9_\-+/=]+\.[a-zA-Z0-9_\-+/=]+)', r'***REDACTED_JWT***'),
+        (r'(eyJ[a-zA-Z0-9_\-+/=]+)', r'***REDACTED_JWT***'),
+
+        # Access tokens in various formats
+        (r'(?i)(access_token|accesstoken)["\'\s]*[=:]["\'\s]*([a-zA-Z0-9_\-+/=\.]{20,})', r'\1=***REDACTED_ACCESS_TOKEN***'),
+        (r'(?i)(refresh_token|refreshtoken)["\'\s]*[=:]["\'\s]*([a-zA-Z0-9_\-+/=\.]{20,})', r'\1=***REDACTED_REFRESH_TOKEN***'),
+
+        # Auth0 responses containing tokens (covers various dict formats)
+        (r'(?i)(auth0_response=\{[^}]*(?:access_token|refresh_token)[^}]*\})', r'***REDACTED_AUTH0_RESPONSE***'),
+
+        # Dictionary-style patterns for tokens
+        (r"('access_token':\s*'[^']*')", r"'access_token': '***REDACTED_ACCESS_TOKEN***'"),
+        (r"('refresh_token':\s*'[^']*')", r"'refresh_token': '***REDACTED_REFRESH_TOKEN***'"),
+        (r'("access_token":\s*"[^"]*")', r'"access_token": "***REDACTED_ACCESS_TOKEN***"'),
+        (r'("refresh_token":\s*"[^"]*")', r'"refresh_token": "***REDACTED_REFRESH_TOKEN***"'),
+
+        # Email addresses in sensitive contexts
+        (r'(?i)(user[_-]?email|email)["\'\s]*[=:]["\'\s]*([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})', r'\1=***REDACTED_EMAIL***'),
+        (r'(?i)(email):\s*([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})', r'\1: ***REDACTED_EMAIL***'),
+    ]
+
+    @classmethod
+    def filter_sensitive_data(cls, message: str) -> str:
+        """Apply sensitive data filtering to a log message."""
+        # Skip filtering if in stage or dev environment
+        if cls._should_skip_filtering():
+            return message
+
+        filtered_message = message
+        for pattern, replacement in cls.SENSITIVE_PATTERNS:
+            filtered_message = re.sub(pattern, replacement, filtered_message)
+        return filtered_message
+
+
+def get_request_id() -> Optional[str]:
+    """Get the current request ID if available."""
+    try:
+        from ..middleware import get_current_request_id
+        return get_current_request_id()
+    except ImportError:
+        return None
+
+
+def format_log_record(record: Dict[str, Any]) -> str:
+    """Custom formatter for log records with request ID and structured data."""
+    # Get request ID
+    request_id = get_request_id()
+    request_suffix = f" (req:{request_id})" if request_id else ""
+
+    # Base format - build the string directly instead of using .format()
+    time_str = record["time"].strftime("%Y-%m-%d %H:%M:%S")
+    level_str = record["level"].name
+    message_str = str(record["message"])
+
+    if record["level"].name == "DEBUG":
+        # Include filename:line for DEBUG
+        file_str = record["file"].name
+        line_str = record["line"]
+        formatted = f"{level_str} {time_str} [{file_str}:{line_str}] {message_str}{request_suffix}"
+    else:
+        # Exclude filename:line for other levels
+        formatted = f"{level_str} {time_str} {message_str}{request_suffix}"
+
+    # Add structured data if present
+    extra_data = {k: v for k, v in record["extra"].items() if not k.startswith("_")}
+    if extra_data:
+        # Safely format extra data, escaping any problematic characters
+        extra_parts = []
+        for k, v in extra_data.items():
+            # Convert value to string and escape any curly braces
+            v_str = str(v).replace("{", "{{").replace("}", "}}")
+            extra_parts.append(f"{k}={v_str}")
+        formatted += " | " + " | ".join(extra_parts)
+
+    return formatted
+
+
+class LoguruLoggerSingleton:
+    """Singleton wrapper for Loguru logger with sensitive data filtering."""
+
     _instance = None
 
     @staticmethod
     def get_logger():
-        if LoggerSingleton._instance is None:
-            LoggerSingleton()
-        return LoggerSingleton._instance
+        if LoguruLoggerSingleton._instance is None:
+            LoguruLoggerSingleton()
+        return LoguruLoggerSingleton._instance
 
     def __init__(self):
-        if LoggerSingleton._instance is not None:
+        if LoguruLoggerSingleton._instance is not None:
             raise Exception("This class is a singleton!")
         else:
-            LoggerSingleton._instance = self._init_logger()
+            LoguruLoggerSingleton._instance = self._init_logger()
 
     def _init_logger(self):
-        # Create a custom logger
-        logger = logging.getLogger('adviser_logger')
+        """Initialize Loguru logger with custom configuration."""
+        # Remove default handler
+        logger.remove()
 
-        # Create handlers
-        handler = logging.StreamHandler()
+        # Determine log level
+        log_level = os.getenv('LOG_LEVEL', 'INFO').upper()
 
-        if os.getenv('LOG_LEVEL') == "DEBUG":
-            logger.setLevel(logging.DEBUG)
-            handler.setLevel(logging.DEBUG)
-        else:
-            logger.setLevel(logging.INFO)
-            handler.setLevel(logging.INFO)
+        # Add console handler with filtering
+        logger.add(
+            sys.stdout,
+            format=format_log_record,
+            level=log_level,
+            filter=self._filter_sensitive_data,
+            colorize=True,
+            backtrace=True,
+            diagnose=True
+        )
 
-        # Create formatter and add it to the handler
-        formatter = ConditionalFormatter()
-        handler.setFormatter(formatter)
-        logger.propagate = False
-        logger.addHandler(handler)
+        # Add file handler if LOG_FILE is set
+        log_file = os.getenv('LOG_FILE')
+        if log_file:
+            logger.add(
+                log_file,
+                format=format_log_record,
+                level=log_level,
+                filter=self._filter_sensitive_data,
+                rotation="10 MB",
+                retention="7 days",
+                compression="gz"
+            )
 
         return logger
+
+    def _filter_sensitive_data(self, record: Dict[str, Any]) -> bool:
+        """Filter sensitive data from log records."""
+        # Skip filtering if in stage or dev environment
+        if SensitiveDataFilter._should_skip_filtering():
+            return True
+
+        # Apply sensitive data filtering to the message
+        if isinstance(record["message"], str):
+            record["message"] = SensitiveDataFilter.filter_sensitive_data(record["message"])
+
+        # Filter extra fields that might contain sensitive data
+        for key, value in record.get("extra", {}).items():
+            if isinstance(value, str):
+                record["extra"][key] = SensitiveDataFilter.filter_sensitive_data(value)
+            elif isinstance(value, dict):
+                # Handle dictionary values that might contain sensitive data
+                record["extra"][key] = self._filter_dict_sensitive_data(value)
+
+        return True
+
+    def _filter_dict_sensitive_data(self, data: dict) -> dict:
+        """Filter sensitive data from dictionary values."""
+        # Skip filtering if in stage or dev environment
+        if SensitiveDataFilter._should_skip_filtering():
+            return data
+
+        filtered_data = {}
+        for key, value in data.items():
+            if isinstance(value, str):
+                # Check for sensitive keys
+                if key.lower() in ['access_token', 'refresh_token', 'token', 'secret', 'password', 'api_key']:
+                    filtered_data[key] = '***REDACTED***'
+                else:
+                    filtered_data[key] = SensitiveDataFilter.filter_sensitive_data(value)
+            elif isinstance(value, dict):
+                filtered_data[key] = self._filter_dict_sensitive_data(value)
+            else:
+                filtered_data[key] = value
+        return filtered_data
+
+
+# Create logger instance
+_logger_instance = LoguruLoggerSingleton.get_logger()
+
+
+def get_structured_logger():
+    """Get the structured logger instance with helper methods."""
+    return StructuredLogger()
+
+
+class StructuredLogger:
+    """Wrapper class providing structured logging methods."""
+
+    def __init__(self):
+        self.logger = _logger_instance
+
+    def debug(self, message: str, **kwargs):
+        """Log debug message with structured data."""
+        self.logger.debug(message, **kwargs)
+
+    def info(self, message: str, **kwargs):
+        """Log info message with structured data."""
+        self.logger.info(message, **kwargs)
+
+    def warning(self, message: str, **kwargs):
+        """Log warning message with structured data."""
+        self.logger.warning(message, **kwargs)
+
+    def error(self, message: str, **kwargs):
+        """Log error message with structured data."""
+        self.logger.error(message, **kwargs)
+
+    def critical(self, message: str, **kwargs):
+        """Log critical message with structured data."""
+        self.logger.critical(message, **kwargs)
+
+    def exception(self, message: str, **kwargs):
+        """Log exception with traceback and structured data."""
+        self.logger.exception(message, **kwargs)
+
+    def log_api_request(self, method: str, endpoint: str, user_id: Optional[str] = None, **kwargs):
+        """Log API request with structured data."""
+        self.logger.info(
+            f"API Request: {method} {endpoint}",
+            method=method,
+            endpoint=endpoint,
+            user_id=user_id,
+            **kwargs
+        )
+
+    def log_api_response(self, method: str, endpoint: str, status_code: int, duration_ms: float, **kwargs):
+        """Log API response with structured data."""
+        self.logger.info(
+            f"API Response: {method} {endpoint} - {status_code} ({duration_ms:.2f}ms)",
+            method=method,
+            endpoint=endpoint,
+            status_code=status_code,
+            duration_ms=duration_ms,
+            **kwargs
+        )
+
+    def log_database_query(self, query_type: str, table: str, duration_ms: float, **kwargs):
+        """Log database query with structured data."""
+        self.logger.debug(
+            f"DB Query: {query_type} on {table} ({duration_ms:.2f}ms)",
+            query_type=query_type,
+            table=table,
+            duration_ms=duration_ms,
+            **kwargs
+        )
+
+    def log_external_service_call(self, service: str, endpoint: str, method: str, status_code: int, duration_ms: float, **kwargs):
+        """Log external service call with structured data."""
+        self.logger.info(
+            f"External Service: {service} {method} {endpoint} - {status_code} ({duration_ms:.2f}ms)",
+            service=service,
+            endpoint=endpoint,
+            method=method,
+            status_code=status_code,
+            duration_ms=duration_ms,
+            **kwargs
+        )
+
+
+# Backward compatibility - expose the logger as before
+class LoggerSingleton:
+    """Backward compatibility wrapper for existing code."""
+
+    @staticmethod
+    def get_logger():
+        return _logger_instance
 
 
 def apply_regex_filters(line: str, filter_rules: list) -> str:

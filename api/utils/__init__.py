@@ -3,17 +3,11 @@ def get_user_id_from_request(request):
     Helper function to get the user ID from the request.
     Handles both original string token and new token object with payload.
     """
-    from .logger import LoggerSingleton
-    logger = LoggerSingleton.get_logger()
+    from .logger import get_structured_logger
+    logger = get_structured_logger()
 
     # Enhanced debugging for auth issues
-    logger.debug(f"get_user_id_from_request - Path: {request.path}")
-    logger.debug(f"get_user_id_from_request - Method: {request.method}")
-    logger.debug(f"get_user_id_from_request - Headers: {dict(request.headers)}")
-    logger.debug(f"get_user_id_from_request - Auth type: {type(request.auth)}")
-    logger.debug(f"get_user_id_from_request - Auth: {request.auth}")
-    logger.debug(f"get_user_id_from_request - User type: {type(request.user)}")
-    logger.debug(f"get_user_id_from_request - User: {request.user}")
+    logger.debug("get_user_id_from_request - Request details", operation="user_id_extraction", service="auth", path=request.path, method=request.method, headers=dict(request.headers), auth_type=str(type(request.auth)), auth=str(request.auth), user_type=str(type(request.user)), user=str(request.user))
 
     try:
         # If request.auth has a payload attribute, use it
@@ -35,9 +29,9 @@ def get_user_id_from_request(request):
                     return request.auth.payload.get('sub')
 
         # No user ID found
-        logger.error("Could not extract user ID from request")
+        logger.error("Could not extract user ID from request", operation="user_id_extraction", service="auth")
         return None
     except Exception as e:
-        logger.error(f"Error in get_user_id_from_request: {str(e)}")
+        logger.error("Error in get_user_id_from_request", operation="user_id_extraction", service="auth", error=str(e))
         # Return None so the calling code can handle the error
         return None

@@ -20,7 +20,9 @@ django.setup()
 # Import Django services after django.setup()
 from api.services import job_service
 
-logger = logging.getLogger(__name__)
+# Use structured logger instead of standard logging
+from api.utils.logger import get_structured_logger
+logger = get_structured_logger()
 
 # Debug: Log all Azure-related environment variables
 def log_azure_env_vars():
@@ -75,7 +77,7 @@ def parse_arguments():
     clean = sys.argv[10]
     job_id = sys.argv[11]
     force_new_cluster = sys.argv[12]
-    
+
     # Optional image_id parameter
     image_id = None
     if len(sys.argv) == 14 and sys.argv[13] != "":
@@ -156,11 +158,11 @@ if force_new_cluster:
         'instance_type': instance_type,
         'region': region
     }
-    
+
     if image_id is not None:
         resource_kwargs['image_id'] = image_id
         print(f"Using custom AMI for job: {image_id} (for ARM64 instances)", flush=True)
-    
+
     task.set_resources(Resources(**resource_kwargs))
 
 # For existing clusters, clean mount directory on remote cluster first to prevent mount conflicts
@@ -180,7 +182,7 @@ job_id, handle = launch(task, cluster_name=cluster_name, down=clean, stream_logs
 # If job_id is None, it means only cluster creation happened (no job submitted)
 # In this case, we should exit successfully since cluster creation completed
 if job_id is None:
-    logger.info("Cluster creation completed successfully")
+    logger.info("Cluster creation completed successfully", operation="cluster_creation", service="cluster")
     os._exit(0)  # Success - cluster created but no job to run
 else:
     # Stream logs until job completes

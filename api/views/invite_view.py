@@ -11,11 +11,11 @@ from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiRespon
 from django.utils.decorators import method_decorator
 
 from api.middlewares.check_activated_user import check_activated_user
-from ..utils.logger import LoggerSingleton
+from ..utils.logger import get_structured_logger
 from ..models import User, Organization
 from ..serializers.invite_serializer import InviteRequestSerializer, InviteResponseSerializer
 
-logger = LoggerSingleton.get_logger()
+logger = get_structured_logger()
 
 class InviteView(APIView):
     """Endpoint to invite new users to the organization."""
@@ -53,7 +53,7 @@ class InviteView(APIView):
 
             # Check if the user is an admin (admin_email matches user email)
             if user.email != user.org.admin_email:
-                logger.error(f"User {user_id} is not an admin of their organization")
+                logger.error("User is not an admin of their organization", user_id=user_id, user_email=user.email, org_admin_email=user.org.admin_email, endpoint="/api/v1/invite", method="POST")
                 return Response(
                     {"error": "Only organization admins can invite new users"},
                     status=status.HTTP_403_FORBIDDEN
@@ -89,7 +89,7 @@ class InviteView(APIView):
             )
 
             if auth0_response.status_code >= 400:
-                logger.error(f"Auth0 user creation failed: {auth0_response.status_code} - {auth0_response.text}")
+                logger.error("Auth0 user creation failed", user_id=user_id, invite_email=email, status_code=auth0_response.status_code, response_text=auth0_response.text, endpoint="/api/v1/invite", method="POST")
                 return Response(
                     {"error": "Failed to create user in Auth0", "details": auth0_response.json()},
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -104,12 +104,12 @@ class InviteView(APIView):
 
             if ("staging" in email.lower() and "adviser.sh" in email.lower() and
                 adviser_env == "stage" and adviser_phase == "BETA"):
-                logger.info(f"Auto-verifying email for integration test invited user: {email}")
+                logger.info("Auto-verifying email for integration test invited user", inviter_user_id=user_id, invite_email=email, endpoint="/api/v1/invite", method="POST")
                 try:
                     self._verify_auth0_user_email(new_user_id)
-                    logger.info(f"Email verified successfully for integration invited user: {email}")
+                    logger.info("Email verified successfully for integration invited user", inviter_user_id=user_id, invite_email=email, endpoint="/api/v1/invite", method="POST")
                 except Exception as e:
-                    logger.warning(f"Failed to verify email for integration invited user {email}: {str(e)}, continuing invite process")
+                    logger.warning("Failed to verify email for integration invited user, continuing invite process", inviter_user_id=user_id, invite_email=email, error=str(e), endpoint="/api/v1/invite", method="POST")
 
             # Send password reset email to the user
             reset_response = requests.post(
@@ -122,7 +122,7 @@ class InviteView(APIView):
             )
 
             if reset_response.status_code >= 400:
-                logger.error(f"Password reset email failed: {reset_response.status_code} - {reset_response.text}")
+                logger.error("Password reset email failed", inviter_user_id=user_id, invite_email=email, status_code=reset_response.status_code, response_text=reset_response.text, endpoint="/api/v1/invite", method="POST")
                 # Continue anyway as the user was created - we can handle this error differently if needed
 
             # Create user in the database using Django ORM
@@ -151,7 +151,7 @@ class InviteView(APIView):
             }, status=status.HTTP_200_OK)
 
         except Exception as e:
-            logger.error(f"Error inviting user: {str(e)}")
+            logger.error("Error inviting user", inviter_user_id=user_id, invite_email=email, error=str(e), endpoint="/api/v1/invite", method="POST")
             return Response({"error": "Internal Server Error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     def _get_auth0_management_token(self):
@@ -168,12 +168,12 @@ class InviteView(APIView):
             )
 
             if response.status_code >= 400:
-                logger.error(f"Auth0 management token request failed: {response.status_code} - {response.text}")
+                logger.error("Auth0 management token request failed", status_code=response.status_code, response_text=response.text, endpoint="/api/v1/invite", method="POST")
                 raise Exception("Failed to get Auth0 management token")
 
             return response.json()["access_token"]
         except Exception as e:
-            logger.error(f"Error getting Auth0 management token: {str(e)}")
+            logger.error("Error getting Auth0 management token", error=str(e), endpoint="/api/v1/invite", method="POST")
             raise
 
     def _verify_auth0_user_email(self, user_id):
@@ -193,12 +193,12 @@ class InviteView(APIView):
             )
 
             if response.status_code >= 400:
-                logger.error(f"Auth0 email verification failed: {response.status_code} - {response.text}")
+                logger.error("Auth0 email verification failed", user_id=user_id, status_code=response.status_code, response_text=response.text, endpoint="/api/v1/invite", method="POST")
                 raise Exception(f"Failed to verify Auth0 user email: {response.text}")
 
-            logger.debug(f"Auth0 user email verified successfully for user: {user_id}")
+            logger.debug("Auth0 user email verified successfully", user_id=user_id, endpoint="/api/v1/invite", method="POST")
             return True
 
         except Exception as e:
-            logger.error(f"Error verifying Auth0 user email: {str(e)}")
+            logger.error("Error verifying Auth0 user email", user_id=user_id, error=str(e), endpoint="/api/v1/invite", method="POST")
             raise

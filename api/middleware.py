@@ -1,8 +1,8 @@
 import time
 import threading
-from .utils.logger import LoggerSingleton
+from .utils.logger import get_structured_logger
 
-logger = LoggerSingleton.get_logger()
+logger = get_structured_logger()
 
 # Thread-local storage for request ID
 _local = threading.local()
@@ -29,15 +29,36 @@ class RequestLoggingMiddleware:
         set_current_request_id(request_id)
 
         # Log the request path
-        logger.debug(f"REQUEST STARTED: {request.method} {request.path}")
-        logger.debug(f"REQUEST HEADERS: {dict(request.headers)}")
+        logger.debug(
+            "REQUEST STARTED",
+            method=request.method,
+            path=request.path,
+            request_id=request_id,
+            user_agent=request.headers.get('User-Agent'),
+            remote_addr=request.META.get('REMOTE_ADDR')
+        )
+        logger.debug(
+            "REQUEST HEADERS",
+            method=request.method,
+            path=request.path,
+            request_id=request_id,
+            headers=dict(request.headers)
+        )
 
         # Process the request
         response = self.get_response(request)
 
         # Log response details
         duration = time.time() - start_time
-        logger.debug(f"REQUEST FINISHED: {request.method} {request.path} - Status {response.status_code} in {duration:.2f}s")
+        logger.debug(
+            "REQUEST FINISHED",
+            method=request.method,
+            path=request.path,
+            request_id=request_id,
+            status_code=response.status_code,
+            duration_seconds=round(duration, 2),
+            content_length=response.get('Content-Length')
+        )
 
         # Clear request ID after request
         set_current_request_id(None)

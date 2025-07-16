@@ -3,9 +3,9 @@ import secrets
 import boto3
 from botocore.exceptions import ClientError
 from django.conf import settings
-from ..utils.logger import LoggerSingleton
+from ..utils.logger import get_structured_logger
 
-logger = LoggerSingleton.get_logger()
+logger = get_structured_logger()
 
 class AWSAccountManager:
     """
@@ -17,9 +17,9 @@ class AWSAccountManager:
         try:
             # AWS credentials should be configured in environment or via boto3 configuration
             self.organizations_client = boto3.client('organizations')
-            logger.debug("AWS Organizations client initialized successfully")
+            logger.debug("AWS Organizations client initialized successfully", aws_service="organizations", operation="client_init")
         except Exception as e:
-            logger.error(f"Failed to initialize AWS Organizations client: {str(e)}")
+            logger.error("Failed to initialize AWS Organizations client", aws_service="organizations", operation="client_init", error=str(e))
             raise
 
     def create_account(self, email, account_name, role_name="OrganizationAccountAccessRole"):
@@ -51,7 +51,7 @@ class AWSAccountManager:
             # Check the status of the account creation
             account_id = self._wait_for_account_creation(create_account_request_id)
 
-            logger.info(f"Successfully created AWS account {account_id} for {email}")
+            logger.info("Successfully created AWS account", aws_service="organizations", operation="create_account", account_id=account_id, email=email, role_name=role_name)
 
             return {
                 "account_id": account_id,
@@ -61,10 +61,10 @@ class AWSAccountManager:
             }
 
         except ClientError as e:
-            logger.error(f"AWS API error creating account: {str(e)}")
+            logger.error("AWS API error creating account", aws_service="organizations", operation="create_account", error=str(e), email=email, account_name=account_name)
             raise Exception(f"AWS account creation failed: {str(e)}")
         except Exception as e:
-            logger.error(f"Error creating AWS account: {str(e)}")
+            logger.error("Error creating AWS account", aws_service="organizations", operation="create_account", error=str(e), email=email, account_name=account_name)
             raise
 
     def _wait_for_account_creation(self, request_id, max_attempts=20, delay=6):
@@ -98,11 +98,11 @@ class AWSAccountManager:
                     raise Exception(f"Account creation failed: {reason}")
 
                 # Still in progress, wait before checking again
-                logger.debug(f"Account creation in progress (attempt {attempt+1}/{max_attempts}), state: {state}")
+                logger.debug("Account creation in progress", aws_service="organizations", operation="wait_for_account_creation", request_id=request_id, attempt=attempt+1, max_attempts=max_attempts, state=state)
                 time.sleep(delay)
 
             except ClientError as e:
-                logger.error(f"AWS API error checking account status: {str(e)}")
+                logger.error("AWS API error checking account status", aws_service="organizations", operation="wait_for_account_creation", request_id=request_id, error=str(e), attempt=attempt+1)
                 raise Exception(f"Failed to check account creation status: {str(e)}")
 
         raise Exception(f"Timed out waiting for account creation after {max_attempts} attempts")

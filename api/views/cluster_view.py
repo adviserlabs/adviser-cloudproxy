@@ -16,8 +16,8 @@ from ..middlewares.check_payment_info import check_payment_info
 from ..middlewares.check_activated_user import check_activated_user
 from django.utils.decorators import method_decorator
 
-from ..utils.logger import LoggerSingleton
-logger = LoggerSingleton.get_logger()
+from ..utils.logger import get_structured_logger
+logger = get_structured_logger()
 
 class ClusterView(APIView):
     """
@@ -73,6 +73,7 @@ class ClusterView(APIView):
             return Response(response_serializer.data)
 
         except Exception as e:
+            logger.error("Failed to create cluster", user_id=user_id, error=str(e), endpoint="/api/v1/clusters", method="POST")
             return Response(
                 {"error": f"Failed to create cluster: {str(e)}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -120,6 +121,7 @@ class ClusterStatusView(APIView):
             return Response(response_serializer.data)
 
         except Exception as e:
+            logger.error("Failed to update cluster status", cluster_id=cluster_id, error=str(e), endpoint="/api/v1/clusters/{}/status".format(cluster_id), method="PATCH")
             return Response(
                 {"error": f"Failed to update cluster status: {str(e)}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -154,7 +156,7 @@ class UserClusterView(APIView):
 
         try:
             # Get cluster by ID for this user
-            logger.debug("Getting clusters cluster_id={cluster_id}, user_id={user_id}")
+            logger.debug("Getting cluster details", cluster_id=cluster_id, user_id=user_id, endpoint="/api/v1/clusters/{}".format(cluster_id), method="GET")
             cluster = cluster_service.get_cluster_by_id(cluster_id, user_id)
 
             # Serialize the cluster
@@ -163,6 +165,7 @@ class UserClusterView(APIView):
             return Response({"cluster": cluster_serializer.data})
 
         except Exception as e:
+            logger.error("Failed to get cluster", cluster_id=cluster_id, user_id=user_id, error=str(e), endpoint="/api/v1/clusters/{}".format(cluster_id), method="GET")
             return Response(
                 {"error": f"Failed to get cluster: {str(e)}"},
                 status=status.HTTP_404_NOT_FOUND
@@ -218,7 +221,7 @@ class UserClustersListView(APIView):
             return Response(cluster_serializer.data)
 
         except Exception as e:
-            logger.error(f"Error in UserClustersListView: {str(e)}")
+            logger.error("Error in UserClustersListView", user_id=user_id, error=str(e), endpoint="/api/v1/clusters", method="GET")
             return Response(
                 {"error": f"Failed to get clusters: {str(e)}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -274,9 +277,7 @@ class OrgClustersView(APIView):
             return Response(cluster_serializer.data)
 
         except Exception as e:
-            from ..utils.logger import LoggerSingleton
-            logger = LoggerSingleton.get_logger()
-            logger.error(f"Error in OrgClustersView: {str(e)}")
+            logger.error("Error in OrgClustersView", user_id=user_id, error=str(e), endpoint="/api/v1/org/clusters", method="GET")
             return Response(
                 {"error": f"Failed to get clusters: {str(e)}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -340,9 +341,7 @@ class OrgUserClustersView(APIView):
             return Response({"clusters": cluster_serializer.data})
 
         except Exception as e:
-            from ..utils.logger import LoggerSingleton
-            logger = LoggerSingleton.get_logger()
-            logger.error(f"Error in OrgUserClustersView: {str(e)}")
+            logger.error("Error in OrgUserClustersView", admin_user_id=admin_user_id, target_user_id=user_id, error=str(e), endpoint="/api/v1/org/users/{}/clusters".format(user_id), method="GET")
             return Response(
                 {"error": f"Failed to get clusters: {str(e)}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -394,9 +393,7 @@ class ClusterAllocateView(APIView):
             return Response({"cluster": cluster_serializer.data})
 
         except Exception as e:
-            from ..utils.logger import LoggerSingleton
-            logger = LoggerSingleton.get_logger()
-            logger.error(f"Error in ClusterAllocateView: {str(e)}")
+            logger.error("Error in ClusterAllocateView", user_id=user_id, error=str(e), endpoint="/api/v1/clusters/allocate", method="GET")
             return Response(
                 {"error": f"Failed to allocate cluster: {str(e)}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR

@@ -4,10 +4,24 @@ This directory contains an integration test suite for the Adviser CloudProxy ser
 
 ## Overview
 
-The integration test suite validates the complete authentication flow:
+The integration test suite contains two main test categories:
+
+### API Integration Tests (`integration_tests.py`)
+Validates the complete authentication flow:
 1. **Signup** with special email handling for integration tests
 2. **Login** with the created user
 3. **Authenticated requests** to verify the session works
+
+### Logging Integration Tests (`test_logging_integration.py`)
+Validates the Loguru logging system:
+1. **Logging Setup** - Verifies structured logger configuration
+2. **Sensitive Data Filtering** - Tests redaction of API keys, passwords, etc.
+3. **Structured Logging** - Tests key-value logging format
+4. **Specialized Methods** - Tests API, database, and external service logging
+5. **Backward Compatibility** - Ensures existing logging code still works
+6. **Environment Configuration** - Tests LOG_LEVEL environment variable
+7. **Request ID Integration** - Tests request correlation
+8. **Subprocess Output Filtering** - Tests log output filtering
 
 ## Special Email Handling
 
@@ -27,7 +41,7 @@ This prevents accidental auto-activation in production environments.
 # Start the service first (ensure ADVISER_ENV=stage and PHASE=BETA on server)
 python manage.py runserver
 
-# Run integration tests (in another terminal)
+# Run all integration tests (in another terminal)
 ./run_integration_tests.sh
 ```
 
@@ -41,8 +55,14 @@ python manage.py runserver
 ### Manual Execution
 
 ```bash
-# Run tests directly with Python
+# Run API tests directly with Python
 python3 integration_tests.py [URL]
+
+# Run logging tests directly with Python
+python3 test_logging_integration.py
+
+# Run both test suites
+./run_integration_tests.sh
 ```
 
 ## Test Configuration
@@ -131,7 +151,7 @@ Complete end-to-end workflow testing with date-based usernames:
 
 ## Expected Output
 
-### Basic Tests
+### API Integration Tests
 ```
 ================================================================================
 ADVISER CLOUDPROXY INTEGRATION TEST SUITE
@@ -156,6 +176,49 @@ Login response status: 200
 --- Testing authenticated request ---
 Auth check response status: 200
 ✓ Authenticated request successful
+```
+
+### Logging Integration Tests
+```
+================================================================================
+LOGURU LOGGING INTEGRATION TEST SUITE
+================================================================================
+test_01_logging_setup (__main__.LoggingIntegrationTests)
+Test that logging is properly configured. ... --- Testing logging setup ---
+✓ Logging setup test passed
+ok
+test_02_sensitive_data_filtering (__main__.LoggingIntegrationTests)
+Test that sensitive data is properly filtered. ... --- Testing sensitive data filtering ---
+✓ Sensitive data filtering test: 11/13 patterns working
+ok
+test_03_structured_logging (__main__.LoggingIntegrationTests)
+Test structured logging functionality. ... --- Testing structured logging ---
+✓ Structured logging test passed
+ok
+test_04_specialized_logging_methods (__main__.LoggingIntegrationTests)
+Test specialized logging methods. ... --- Testing specialized logging methods ---
+✓ Specialized logging methods test passed
+ok
+test_05_backward_compatibility (__main__.LoggingIntegrationTests)
+Test backward compatibility with existing logging code. ... --- Testing backward compatibility ---
+✓ Backward compatibility test passed
+ok
+test_06_environment_configuration (__main__.LoggingIntegrationTests)
+Test environment variable configuration. ... --- Testing environment configuration ---
+✓ Environment configuration test passed
+ok
+test_07_request_id_integration (__main__.LoggingIntegrationTests)
+Test request ID integration with Django middleware. ... --- Testing request ID integration ---
+✓ Request ID integration test passed
+ok
+test_08_filter_subprocess_output (__main__.LoggingIntegrationTests)
+Test subprocess output filtering functionality. ... --- Testing subprocess output filtering ---
+✓ Subprocess output filtering test passed
+ok
+
+================================================================================
+✅ ALL LOGGING INTEGRATION TESTS PASSED
+================================================================================
 ```
 
 ### Full Workflow Tests
@@ -217,9 +280,10 @@ Jobs count: 2
 
 ## Files
 
-- `integration_tests.py`: Main test suite
-- `run_integration_tests.sh`: Convenient test runner script
-- `INTEGRATION_TESTS.md`: This documentation
+- `integration_tests.py`: Main API integration test suite
+- `test_logging_integration.py`: Logging system integration tests
+- `run_integration_tests.sh`: Convenient test runner script (runs both test suites)
+- `README.md`: This documentation
 
 # Manual curl testing
 

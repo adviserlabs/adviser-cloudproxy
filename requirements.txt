@@ -18,3 +18,4 @@ python-jose>=3.3.0
 stripe>=12.1.0
 requests>=2.28.0
 uuid>=1.30.0
+loguru>=0.7.0

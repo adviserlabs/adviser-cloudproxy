@@ -8,13 +8,13 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework import status, serializers
 from rest_framework.exceptions import ValidationError, NotFound
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse
-from ..utils.logger import LoggerSingleton
+from ..utils.logger import get_structured_logger
 from ..models import User, Organization
 from ..utils.common_utils import strip_organization_prefix
 from ..middlewares.check_activated_user import check_activated_user
 from django.utils.decorators import method_decorator
 
-logger = LoggerSingleton.get_logger()
+logger = get_structured_logger()
 
 class ProfileUserOrganizationSerializer(serializers.Serializer):
     name = serializers.CharField()
@@ -66,7 +66,7 @@ class UserProfileView(APIView):
             return Response(user, status=status.HTTP_200_OK)
 
         except Exception as e:
-            logger.error(f"Error fetching user profile: {str(e)}")
+            logger.error("Error fetching user profile", user_id=user_id, error=str(e), endpoint="/api/v1/users/profile", method="GET")
             return Response({"error": "Internal Server Error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 class UserProfileByIdView(APIView):
@@ -90,11 +90,11 @@ class UserProfileByIdView(APIView):
             # Get current user's organization
             curr_user_id = request.user.id
             if user_id == 'clusters':
-                logger.error(f"URL pattern collision: Request for /api/v1/users/clusters/ was incorrectly routed to UserProfileByIdView")
+                logger.error("URL pattern collision: Request for /api/v1/users/clusters/ was incorrectly routed to UserProfileByIdView", user_id=user_id, endpoint="/api/v1/users/{user_id}", method="GET")
                 return Response({"error": "URL pattern collision: This endpoint does not handle /clusters/ requests"},
                                status=status.HTTP_404_NOT_FOUND)
 
-            logger.debug(f"Retrieving UserProfileByIdView user_id={user_id}")
+            logger.debug("Retrieving user profile by ID", user_id=user_id, endpoint="/api/v1/users/{user_id}", method="GET")
 
             # Get current user's organization using Django ORM
             try:
@@ -129,7 +129,7 @@ class UserProfileByIdView(APIView):
             return Response(user, status=status.HTTP_200_OK)
 
         except Exception as e:
-            logger.error(f"Error fetching user profile by ID: {str(e)}")
+            logger.error("Error fetching user profile by ID", user_id=user_id, error=str(e), endpoint="/api/v1/users/{user_id}", method="GET")
             return Response({"error": "Internal Server Error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 class GetUsersView(APIView):
@@ -182,5 +182,5 @@ class GetUsersView(APIView):
             return Response(users, status=status.HTTP_200_OK)
 
         except Exception as e:
-            logger.error(f"Error fetching users: {str(e)}")
+            logger.error("Error fetching users", current_user_id=curr_user_id, error=str(e), endpoint="/api/v1/users", method="GET")
             return Response({"error": "Internal Server Error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

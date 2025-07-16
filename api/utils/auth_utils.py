@@ -1,10 +1,10 @@
 import os
 import requests
 from django.conf import settings
-from api.utils.logger import LoggerSingleton
+from api.utils.logger import get_structured_logger
 
 def get_management_token():
-    logger = LoggerSingleton.get_logger()
+    logger = get_structured_logger()
     try:
         response = requests.post(
             f"{settings.AUTH0_ISSUER}/oauth/token",
@@ -19,11 +19,11 @@ def get_management_token():
         response.raise_for_status()
         return response.json()["access_token"]
     except Exception as e:
-        logger.error(f"Failed to get management token: {e}")
+        logger.error("Failed to get management token", operation="auth0_token_get", service="auth0", error=str(e))
         raise
 
 def get_user_by_email(email, token):
-    logger = LoggerSingleton.get_logger()
+    logger = get_structured_logger()
     try:
         response = requests.get(
             f"{settings.AUTH0_ISSUER}/api/v2/users-by-email",
@@ -36,5 +36,5 @@ def get_user_by_email(email, token):
             raise ValueError("User not found")
         return users[0]
     except Exception as e:
-        logger.error(f"Failed to get user by email: {e}")
+        logger.error("Failed to get user by email", operation="auth0_user_get", service="auth0", email=email, error=str(e))
         raise

@@ -7,13 +7,13 @@ import traceback
 from ..services import aws_service
 from ..serializers import AccessKeyResponseSerializer
 from ..utils import get_user_id_from_request
-from ..utils.logger import LoggerSingleton
+from ..utils.logger import get_structured_logger
 from django.utils.decorators import method_decorator
 from ..middlewares.check_payment_info import check_payment_info
 from ..middlewares.check_activated_user import check_activated_user
 
 
-logger = LoggerSingleton.get_logger()
+logger = get_structured_logger()
 
 class AccessKeyView(APIView):
     """
@@ -33,22 +33,22 @@ class AccessKeyView(APIView):
     def get(self, request):
         try:
             # Debug authentication information
-            logger.debug(f"Auth type: {type(request.auth)}")
-            logger.debug(f"Auth content: {request.auth}")
-            logger.debug(f"User type: {type(request.user)}")
-            logger.debug(f"User content: {request.user}")
+            logger.debug("Auth type", auth_type=type(request.auth), endpoint="/api/v1/access-key", method="GET")
+            logger.debug("Auth content", auth_content=request.auth, endpoint="/api/v1/access-key", method="GET")
+            logger.debug("User type", user_type=type(request.user), endpoint="/api/v1/access-key", method="GET")
+            logger.debug("User content", user_content=request.user, endpoint="/api/v1/access-key", method="GET")
 
             # Get user ID from request using helper function
             user_id = get_user_id_from_request(request)
-            logger.debug(f"User ID extracted: {user_id}")
+            logger.debug("User ID extracted", user_id=user_id, endpoint="/api/v1/access-key", method="GET")
 
             aws_credentials = aws_service.get_aws_credentials(user_id)
             serializer = AccessKeyResponseSerializer(aws_credentials)
             return Response(serializer.data)
         except Exception as e:
             # Log the detailed error with traceback
-            logger.error(f"Failed to get AWS credentials: {str(e)}")
-            logger.error(f"Traceback: {traceback.format_exc()}")
+            logger.error("Failed to get AWS credentials", user_id=user_id, error=str(e), endpoint="/api/v1/access-key", method="GET")
+            logger.error("Traceback", user_id=user_id, traceback=traceback.format_exc(), endpoint="/api/v1/access-key", method="GET")
             return Response(
                 {"error": f"Failed to get AWS credentials: {str(e)}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR

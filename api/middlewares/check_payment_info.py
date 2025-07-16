@@ -3,7 +3,7 @@
 import logging
 import os
 
-from api.utils.logger import LoggerSingleton
+from api.utils.logger import get_structured_logger
 from ..utils import stripe_utils
 from functools import wraps
 from django.http import JsonResponse
@@ -17,19 +17,33 @@ AWS_PERMISSION_GET_ACCESS_KEY = "read:aws_credentials"  # Make sure this matches
 def check_payment_info(view_func):
     @wraps(view_func)
     def _wrapped_view(request, *args, **kwargs):
-        logger = LoggerSingleton.get_logger()
-        logger.info("Checking for payment info")
+        logger = get_structured_logger()
+        logger.info("Checking for payment info", extra={
+            "operation": "check_payment_info",
+            "middleware": "check_payment_info",
+            "request_path": request.path
+        })
         token_payload = getattr(request.auth, 'payload', None)
         if not token_payload:
-            logger.warning("No token payload found in request.auth")
+            logger.warning("No token payload found in request.auth", extra={
+                "operation": "check_payment_info",
+                "middleware": "check_payment_info",
+                "error": "no_token_payload",
+                "request_path": request.path
+            })
             return JsonResponse(
                 {"message": "Authentication credentials were not provided or invalid."},
                 status=status.HTTP_403_FORBIDDEN
             )
         permissions = token_payload.get("permissions", [])
         user_id = get_user_id_from_request(request)
-        logger.info(f"User ID: {user_id}")
-        logger.info(f"User has permissions: {permissions}")
+        logger.info("User payment info check initiated", extra={
+            "operation": "check_payment_info",
+            "middleware": "check_payment_info",
+            "user_id": user_id,
+            "user_permissions": permissions,
+            "aws_permission_required": AWS_PERMISSION_GET_ACCESS_KEY
+        })
 
         if AWS_PERMISSION_GET_ACCESS_KEY in permissions:
             return view_func(request, *args, **kwargs)
@@ -51,10 +65,24 @@ def check_payment_info(view_func):
 
             clusters = Cluster.objects.filter(org_id=organization.id)
             total_cluster_minutes = calculate_total_cluster_minutes(clusters)
-            logger.info(f"Total cluster minutes: {total_cluster_minutes}")
+            logger.info("Total cluster minutes calculated", extra={
+                "operation": "check_payment_info",
+                "middleware": "check_payment_info",
+                "user_id": user_id,
+                "total_cluster_minutes": total_cluster_minutes,
+                "org_id": organization.id
+            })
 
             free_cluster_minutes = int(os.getenv("FREE_CLUSTER_MINUTES", "300"))
-            logger.info(f"Free cluster minutes: {free_cluster_minutes}")
+            logger.info("Free cluster minutes limit", extra={
+                "operation": "check_payment_info",
+                "middleware": "check_payment_info",
+                "user_id": user_id,
+                "free_cluster_minutes": free_cluster_minutes,
+                "total_cluster_minutes": total_cluster_minutes,
+                "payment_methods_count": len(payment_methods["data"]),
+                "exceeds_free_limit": total_cluster_minutes > free_cluster_minutes
+            })
 
             if len(payment_methods["data"]) == 0 and total_cluster_minutes > free_cluster_minutes:
                 return JsonResponse({
@@ -64,7 +92,13 @@ def check_payment_info(view_func):
             return view_func(request, *args, **kwargs)
 
         except Exception as e:
-            logger.error(f"check_payment_info middleware failed: {e}")
+            logger.error("check_payment_info middleware failed", extra={
+                "operation": "check_payment_info",
+                "middleware": "check_payment_info",
+                "user_id": user_id,
+                "error": str(e),
+                "exception_type": e.__class__.__name__
+            })
             return JsonResponse({"error": "Internal Server Error"}, status=500)
 
     return _wrapped_view

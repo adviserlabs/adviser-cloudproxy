@@ -12,7 +12,7 @@ class ClusterService:
         try:
             # Get user with org_id
             user = User.objects.select_related('org').get(id=user_id)
-            
+
             # Create cluster record using Django ORM
             cluster = Cluster.objects.create(
                 name='',  # Will be updated below
@@ -29,7 +29,7 @@ class ClusterService:
                 created_at=timezone.now(),
                 deleted_at=None
             )
-            
+
             # Update cluster name based on org_id and id
             cluster.name = f'adviser-org-{user.org.id}-clst-{cluster.id}'
             cluster.save()
@@ -163,7 +163,7 @@ class ClusterService:
             else:
                 from django.db.models import Q
                 clusters = Cluster.objects.filter(
-                    Q(org_id=org_id) & 
+                    Q(org_id=org_id) &
                     (Q(deleted_at__isnull=True) | ~Q(status='DELETED'))
                 ).order_by('-created_at')
 
@@ -204,7 +204,7 @@ class ClusterService:
 
             # Then verify the target user belongs to the same org
             target_user = User.objects.select_related('org').get(id=target_user_id)
-            
+
             if target_user.org.id != admin_org_id:
                 raise Exception("Target user is not in the same organization")
 
@@ -297,10 +297,10 @@ class ClusterService:
             # Get user's org_id using Django ORM
             user = User.objects.select_related('org').get(id=user_id)
             org_id = user.org.id
-            
+
             # Get cluster by ID and org_id using Django ORM
             cluster = Cluster.objects.get(id=cluster_id, org_id=org_id)
-            
+
             # Convert to dict for easier serialization
             cluster_dict = {
                 "id": cluster.id,
@@ -318,9 +318,9 @@ class ClusterService:
                 "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
                 "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
             }
-            
+
             return cluster_dict
-            
+
         except User.DoesNotExist:
             raise Exception("User not found")
         except Cluster.DoesNotExist:

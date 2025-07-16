@@ -4,10 +4,10 @@ from rest_framework import status
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 from datetime import datetime, timezone, timedelta
 import traceback
-from ..utils.logger import LoggerSingleton
+from ..utils.logger import get_structured_logger
 from ..serializers import CliCheckRequestSerializer, CliCheckResponseSerializer
 
-logger = LoggerSingleton.get_logger()
+logger = get_structured_logger()
 
 class CliCheckView(APIView):
     """CLI version check endpoint that compares build date with current time."""
@@ -55,8 +55,8 @@ class CliCheckView(APIView):
             return Response({"status": cli_status}, status=status.HTTP_200_OK)
 
         except Exception as e:
-            logger.error(f"Error in CliCheckView: {str(e)}")
-            logger.error(f"Traceback: {traceback.format_exc()}")
+            logger.error("Error in CliCheckView", error=str(e), endpoint="/api/v1/cli/check", method=request.method)
+            logger.error("CliCheckView traceback", traceback=traceback.format_exc(), endpoint="/api/v1/cli/check", method=request.method)
             return Response(
                 f"Internal server error: {str(e)}",
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR

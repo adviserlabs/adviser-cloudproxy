@@ -3,9 +3,9 @@ import time
 import random
 from django.conf import settings
 from django.db import connection
-from ..utils.logger import LoggerSingleton
+from ..utils.logger import get_structured_logger
 
-logger = LoggerSingleton.get_logger()
+logger = get_structured_logger()
 
 def retry_with_backoff(max_retries=5, max_backoff=15, base_delay=0.1, retryable_exceptions=(Exception,)):
     """
@@ -35,7 +35,7 @@ def retry_with_backoff(max_retries=5, max_backoff=15, base_delay=0.1, retryable_
 
                     # Check if we've hit our limits
                     if retries > max_retries or elapsed_time >= max_backoff:
-                        logger.error(f"Max retries ({max_retries}) or max backoff time ({max_backoff}s) exceeded after {elapsed_time:.2f}s. Error: {str(e)}")
+                        logger.error("Max retries or max backoff time exceeded", operation="database_retry", service="database", max_retries=max_retries, max_backoff=max_backoff, elapsed_time=elapsed_time, error=str(e))
                         raise
 
                     # Calculate delay with exponential backoff and jitter
@@ -50,7 +50,7 @@ def retry_with_backoff(max_retries=5, max_backoff=15, base_delay=0.1, retryable_
 
                     total_delay += delay
 
-                    logger.warning(f"Database operation failed: {str(e)}. Retrying in {delay:.2f}s (retry {retries}/{max_retries}, total delay: {total_delay:.2f}s)")
+                    logger.warning("Database operation failed, retrying", operation="database_retry", service="database", error=str(e), retry_attempt=retries, max_retries=max_retries, delay=delay, total_delay=total_delay)
                     time.sleep(delay)
         return wrapper
     return decorator

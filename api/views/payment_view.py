@@ -7,7 +7,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework import status, serializers
 from rest_framework.exceptions import ValidationError, NotFound, PermissionDenied
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse
-from ..utils.logger import LoggerSingleton
+from ..utils.logger import get_structured_logger
 from ..models import User, Organization
 from ..utils.stripe_utils import StripeService
 from ..serializers.payment_serializer import (
@@ -18,7 +18,7 @@ from ..serializers.payment_serializer import (
 from ..middlewares.check_activated_user import check_activated_user
 from django.utils.decorators import method_decorator
 
-logger = LoggerSingleton.get_logger()
+logger = get_structured_logger()
 
 class OrganizationPaymentMethodView(APIView):
     """Endpoint to manage payment methods for an organization."""
@@ -73,7 +73,12 @@ class OrganizationPaymentMethodView(APIView):
             return Response({"payment_methods": processed_payment_methods}, status=status.HTTP_200_OK)
 
         except Exception as e:
-            logger.error(f"Error getting payment methods: {str(e)}")
+            logger.error(
+                "Error getting payment methods",
+                error=str(e),
+                user_id=user_id,
+                stripe_customer_id=stripe_customer_id if 'stripe_customer_id' in locals() else None
+            )
             return Response({"error": "Internal Server Error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @extend_schema(
@@ -114,7 +119,7 @@ class OrganizationPaymentMethodView(APIView):
 
             # Check if the user is an admin (admin_email matches user email)
             if user.email != user.org.admin_email:
-                logger.error(f"User {user_id} is not an admin of their organization")
+                logger.error("User is not an admin of their organization", user_id=user_id, user_email=user.email, org_id=user.org.id, org_name=user.org.name, admin_email=user.org.admin_email)
                 return Response(
                     {"error": "Only organization admins can add payment methods"},
                     status=status.HTTP_403_FORBIDDEN
@@ -137,7 +142,7 @@ class OrganizationPaymentMethodView(APIView):
                 user.org.stripe_customer_id = stripe_customer_id
                 user.org.save()
 
-                logger.info(f"Created Stripe customer for organization {user.org.id}: {stripe_customer_id}")
+                logger.info("Created Stripe customer for organization", org_id=user.org.id, org_name=user.org.name, stripe_customer_id=stripe_customer_id, user_id=user_id)
 
             # Check if the organization already has a payment method
             payment_methods = stripe_service.list_payment_methods(stripe_customer_id)
@@ -169,12 +174,30 @@ class OrganizationPaymentMethodView(APIView):
 
         except stripe.error.CardError as e:
             # Handle card errors
-            logger.error(f"Card error: {str(e)}")
+            logger.error(
+                "Card error during payment method creation",
+                error=str(e),
+                user_id=user_id,
+                org_id=user_data["org_id"] if 'user_data' in locals() else None,
+                stripe_customer_id=stripe_customer_id if 'stripe_customer_id' in locals() else None
+            )
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
         except stripe.error.StripeError as e:
             # Handle Stripe API errors
-            logger.error(f"Stripe error: {str(e)}")
+            logger.error(
+                "Stripe API error during payment method creation",
+                error=str(e),
+                user_id=user_id,
+                org_id=user_data["org_id"] if 'user_data' in locals() else None,
+                stripe_customer_id=stripe_customer_id if 'stripe_customer_id' in locals() else None
+            )
             return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         except Exception as e:
-            logger.error(f"Error creating payment method: {str(e)}")
+            logger.error(
+                "Error creating payment method",
+                error=str(e),
+                user_id=user_id,
+                org_id=user_data["org_id"] if 'user_data' in locals() else None,
+                stripe_customer_id=stripe_customer_id if 'stripe_customer_id' in locals() else None
+            )
             return Response({"error": "Internal Server Error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

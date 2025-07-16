@@ -1,8 +1,8 @@
 import time
-from .logger import LoggerSingleton
+from .logger import get_structured_logger
 
 def add_store_with_retries(storage, storage_type, region=None):
-    logger = LoggerSingleton.get_logger()
+    logger = get_structured_logger()
     max_retry = 7
     base_wait_time = 2  # Initial wait time in seconds
 
@@ -30,7 +30,7 @@ def add_store_with_retries(storage, storage_type, region=None):
                     for cache_file in [msal_cache, azure_profile]:
                         if cache_file.exists():
                             cache_file.unlink()
-                            logger.info(f"Removed corrupted cache file: {cache_file}")
+                            logger.info("Removed corrupted cache file", operation="azure_cache_cleanup", service="azure", cache_file=str(cache_file))
 
                     # Use Azure CLI with service principal authentication
                     login_cmd = [
@@ -69,7 +69,7 @@ def add_store_with_retries(storage, storage_type, region=None):
                             )
 
                             if register_result.returncode == 0:
-                                logger.info("Successfully authenticated Azure CLI with service principal and registered Microsoft.Storage provider")
+                                logger.info("Successfully authenticated Azure CLI with service principal and registered Microsoft.Storage provider", operation="azure_auth", service="azure")
 
                                 # For service principal authentication, we need to patch the role assignment
                                 # to avoid the Microsoft Graph /me API call that doesn't work with app auth
@@ -83,8 +83,8 @@ def add_store_with_retries(storage, storage_type, region=None):
                                     original_assign_role = sky_azure.assign_storage_account_iam_role
 
                                     def patched_assign_role(*args, **kwargs):
-                                        logger.info("DEBUG: Skipping storage account IAM role assignment for service principal authentication")
-                                        logger.info(f"DEBUG: assign_storage_account_iam_role called with args={args}, kwargs={kwargs}")
+                                        logger.info("Skipping storage account IAM role assignment for service principal authentication", operation="azure_role_assignment", service="azure")
+                                        logger.debug("assign_storage_account_iam_role called", operation="azure_role_assignment", service="azure", args=str(args), kwargs=str(kwargs))
                                         return  # No-op for service principal
 
                                     # Apply patch to both the module and any cached references
@@ -94,37 +94,37 @@ def add_store_with_retries(storage, storage_type, region=None):
                                     if hasattr(cloud_stores, 'azure'):
                                         if hasattr(cloud_stores.azure, 'assign_storage_account_iam_role'):
                                             cloud_stores.azure.assign_storage_account_iam_role = patched_assign_role
-                                            logger.info("DEBUG: Also patched cloud_stores.azure.assign_storage_account_iam_role")
+                                            logger.info("Also patched cloud_stores.azure.assign_storage_account_iam_role", operation="azure_patch", service="azure")
 
-                                    logger.info("Patched Azure role assignment to work with service principal authentication")
+                                    logger.info("Patched Azure role assignment to work with service principal authentication", operation="azure_patch", service="azure")
 
                                 except ImportError as ie:
-                                    logger.warning(f"Failed to import SkyPilot Azure module for patching: {str(ie)}")
+                                    logger.warning("Failed to import SkyPilot Azure module for patching", operation="azure_patch", service="azure", error=str(ie))
                                 except Exception as pe:
-                                    logger.warning(f"Failed to patch Azure role assignment: {str(pe)}")
+                                    logger.warning("Failed to patch Azure role assignment", operation="azure_patch", service="azure", error=str(pe))
                             else:
-                                logger.warning(f"Failed to register Microsoft.Storage provider: {register_result.stderr}")
-                                logger.info("Successfully authenticated Azure CLI with service principal")
+                                logger.warning("Failed to register Microsoft.Storage provider", operation="azure_provider_registration", service="azure", error=register_result.stderr)
+                                logger.info("Successfully authenticated Azure CLI with service principal", operation="azure_auth", service="azure")
                         else:
-                            logger.warning(f"Failed to set Azure subscription: {sub_result.stderr}")
+                            logger.warning("Failed to set Azure subscription", operation="azure_subscription_set", service="azure", error=sub_result.stderr)
                     else:
-                        logger.warning(f"Azure CLI login failed: {result.stderr}")
+                        logger.warning("Azure CLI login failed", operation="azure_login", service="azure", error=result.stderr)
 
                 except subprocess.TimeoutExpired:
-                    logger.warning("Azure CLI login timed out")
+                    logger.warning("Azure CLI login timed out", operation="azure_login", service="azure")
                 except Exception as e:
-                    logger.warning(f"Failed to run Azure CLI login: {str(e)}")
+                    logger.warning("Failed to run Azure CLI login", operation="azure_login", service="azure", error=str(e))
             else:
-                logger.warning("Azure service principal credentials not found in environment")
+                logger.warning("Azure service principal credentials not found in environment", operation="azure_creds_check", service="azure")
 
         except Exception as e:
-            logger.warning(f"Failed to setup Azure CLI authentication: {str(e)}")
+            logger.warning("Failed to setup Azure CLI authentication", operation="azure_setup", service="azure", error=str(e))
 
     # Construct storage before adding store (required in recent SkyPilot versions)
     try:
         storage.construct()
     except Exception as e:
-        logger.error(f"Failed to construct storage: {str(e)}")
+        logger.error("Failed to construct storage", operation="storage_construct", service="storage", error=str(e))
         raise
 
     for i in range(max_retry):
@@ -133,10 +133,10 @@ def add_store_with_retries(storage, storage_type, region=None):
             break  # Exit loop if successful
         except Exception as e:
             wait_time = base_wait_time * (2 ** i)  # Exponential backoff
-            logger.debug(f"Attempt {i + 1} failed: {str(e)}. Retrying in {wait_time} seconds...")
+            logger.debug("Storage add_store attempt failed", operation="storage_add_store", service="storage", attempt=i + 1, error=str(e), wait_time=wait_time)
 
             if i < max_retry - 1:  # Ensure wait only happens if there are retries left
                 time.sleep(wait_time)
             else:
-                logger.error("Max retries reached. Exiting.")
+                logger.error("Max retries reached for storage add_store", operation="storage_add_store", service="storage", max_retries=max_retry)
                 raise e  # Re-raise the last exception

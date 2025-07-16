@@ -4,9 +4,10 @@ from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from drf_spectacular.utils import extend_schema
 import traceback
-from ..utils.logger import LoggerSingleton
+from ..utils.logger import get_structured_logger
+from ..utils import get_user_id_from_request
 
-logger = LoggerSingleton.get_logger()
+logger = get_structured_logger()
 
 class HealthCheckView(APIView):
     """Simple health check endpoint that returns 200 OK."""
@@ -56,8 +57,8 @@ class AuthDebugView(APIView):
             # Return all the debugging info
             return Response(auth_info)
         except Exception as e:
-            logger.error(f"Error in AuthDebugView: {str(e)}")
-            logger.error(f"Traceback: {traceback.format_exc()}")
+            logger.error("Error in AuthDebugView", error=str(e), endpoint="/api/v1/auth/debug", method="GET")
+            logger.error("AuthDebugView traceback", traceback=traceback.format_exc(), endpoint="/api/v1/auth/debug", method="GET")
             return Response({
                 "error": f"Error debugging auth: {str(e)}",
                 "traceback": traceback.format_exc()

@@ -23,7 +23,7 @@ class AzureService:
         try:
             # Get the user's organization from the database using Django ORM
             user = User.objects.select_related('org').get(id=user_id)
-            
+
             if not user.org.azure_application_id:
                 raise Exception("Azure credentials not found for this user/organization")
 
