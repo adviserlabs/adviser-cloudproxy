@@ -92,6 +92,8 @@ class Organization(models.Model):
     azure_service_principal_id = models.CharField(unique=False, max_length=256, blank=True, null=True)
     azure_subscription_id = models.CharField(unique=False, max_length=256, blank=True, null=True)
     azure_subscription_req_id = models.CharField(unique=False, max_length=256, blank=True, null=True)
+    # Payment bypass for organizations with separate billing arrangements (e.g., enterprise pilots)
+    bypass_payment_validation = models.BooleanField(default=False, help_text="Disable payment validation for organizations with separate billing arrangements")
 
     class Meta:
         managed = True

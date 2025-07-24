@@ -60,6 +60,18 @@ def check_payment_info(view_func):
             if not organization:
                 return JsonResponse({"error": "Organization not found"}, status=400)
 
+            # Check if payment validation is bypassed for this organization
+            if organization.bypass_payment_validation:
+                logger.info("Payment validation bypassed for organization", extra={
+                    "operation": "check_payment_info",
+                    "middleware": "check_payment_info",
+                    "user_id": user_id,
+                    "org_id": organization.id,
+                    "org_name": organization.name,
+                    "reason": "bypass_payment_validation_enabled"
+                })
+                return view_func(request, *args, **kwargs)
+
             stripe_service = stripe_utils.StripeService.get_instance()
             payment_methods = stripe_service.list_payment_methods(organization.stripe_customer_id)
 
