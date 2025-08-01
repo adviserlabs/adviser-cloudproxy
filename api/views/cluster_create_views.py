@@ -57,11 +57,11 @@ class ClusterCreateView(APIView):
         if serializer.is_valid():
             cluster_info = serializer.validated_data
             logger = get_structured_logger()
+            user_id = get_user_id_from_request(request)
             logger.info("Cluster info received", cluster_info=cluster_info, user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
 
             # Get AWS credentials from local service
             try:
-                user_id = get_user_id_from_request(request)
 
                 # DEBUG: Log the authenticated user details
                 if settings.DEBUG:

@@ -58,10 +58,9 @@ class AdviserRunView(APIView):
         if serializer.is_valid():
             logger = get_structured_logger()
             job_run_info = serializer.validated_data
+            user_id = get_user_id_from_request(request)
             logger.info("Job run info received", job_run_info=job_run_info, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
             logger.info("Raw request data", request_data=request.data, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")  # Debug what client is sending
-
-            user_id = get_user_id_from_request(request)
 
             # Determine cloud provider early to fetch appropriate credentials
             cloud_provider = None
@@ -327,11 +326,11 @@ class AdviserRunView(APIView):
 
             if "cluster_id" in job_run_info and job_run_info["cluster_id"]:
                 # Case 1: Specific cluster ID provided - use that cluster (already retrieved above)
-                logger.info("Using specified cluster ID", cluster_id=job_run_info['cluster_id'], job_id=job_id, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                logger.info("Using specified cluster ID", cluster_id=job_run_info['cluster_id'], user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
                 if cluster_info['status'] != "READY":
-                    logger.error("Cluster is not ready", cluster_id=job_run_info['cluster_id'], cluster_status=cluster_info['status'], job_id=job_id, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                    logger.error("Cluster is not ready", cluster_id=job_run_info['cluster_id'], cluster_status=cluster_info['status'], user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
                     return Response({"message": "Cluster is not ready", "cluster_id": job_run_info['cluster_id'], "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
-                logger.info("Using existing cluster", cluster_info=cluster_info, job_id=job_id, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                logger.info("Using existing cluster", cluster_info=cluster_info, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
             else:
                 # Case 2: No cluster ID - try to find available cluster
                 logger.info("No cluster ID provided, looking for available cluster")
@@ -348,14 +347,14 @@ class AdviserRunView(APIView):
                             break
 
                     if suitable_cluster:
-                        logger.info("Found suitable existing cluster", cluster_id=suitable_cluster['id'], job_id=job_id, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                        logger.info("Found suitable existing cluster", cluster_id=suitable_cluster['id'], user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
                         cluster_info = suitable_cluster
                     else:
                         # Case 3: No suitable cluster found - create new one
                         logger.info("No suitable cluster found, creating new cluster")
                         create_new_cluster = True
                 except Exception as e:
-                    logger.error("Error looking for available clusters", error=str(e), job_id=job_id, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                    logger.error("Error looking for available clusters", error=str(e), user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
                     # Fall back to creating new cluster
                     create_new_cluster = True
 
@@ -376,11 +375,11 @@ class AdviserRunView(APIView):
                         work_dir=job_run_info['work_dir'],
                         status="INUSE"  # Set status to INUSE
                     )
-                    logger.info("Cluster to be created", cluster_info=cluster_info, job_id=job_id, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                    logger.info("Cluster to be created", cluster_info=cluster_info, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
                     cluster_name = cluster_info['name']
                     cluster_id = cluster_info['id']
                 except Exception as e:
-                    logger.error("Failed to create cluster", error=str(e), job_id=job_id, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                    logger.error("Failed to create cluster", error=str(e), user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
                     return Response({"message": "Failed to create cluster", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
 
                 # Create a job record in the local database first to get job_id

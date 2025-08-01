@@ -103,8 +103,8 @@ def add_store_with_retries(storage, storage_type, region=None):
                                 except Exception as pe:
                                     logger.warning("Failed to patch Azure role assignment", operation="azure_patch", service="azure", error=str(pe))
                             else:
-                                logger.warning("Failed to register Microsoft.Storage provider", operation="azure_provider_registration", service="azure", error=register_result.stderr)
-                                logger.info("Successfully authenticated Azure CLI with service principal", operation="azure_auth", service="azure")
+                                logger.error("Failed to register Microsoft.Storage provider", operation="azure_provider_registration", service="azure", error=register_result.stderr)
+                                logger.warning("Azure CLI authenticated but setup incomplete due to insufficient permissions", operation="azure_auth", service="azure")
                         else:
                             logger.warning("Failed to set Azure subscription", operation="azure_subscription_set", service="azure", error=sub_result.stderr)
                     else:

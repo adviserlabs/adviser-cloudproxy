@@ -43,11 +43,11 @@ class CliCheckView(APIView):
             # Get current time
             current_time = datetime.now(timezone.utc)
 
-            # Check if build is older than 30 days
-            thirty_days_ago = current_time - timedelta(days=30)
+            # Check if build is out of date
+            too_long_ago = current_time - timedelta(days=90)
 
             # TODO: Get all builds from s3://adviser-public-bucket and only return outOfDate if there is also a build more recent than the given timestamp.
-            if build_date < thirty_days_ago:
+            if build_date < too_long_ago:
                 cli_status = "outOfDate"
             else:
                 cli_status = "upToDate"
