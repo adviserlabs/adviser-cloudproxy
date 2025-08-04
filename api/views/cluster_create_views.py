@@ -79,8 +79,13 @@ class ClusterCreateView(APIView):
                 azure_credentials = azure_service.get_azure_credentials(user_id)
 
                 # DEBUG: Log the organization and subscription details
-                if settings.DEBUG:
-                    logger.debug("CLUSTER_CREATE - Retrieved Azure credentials", user_id=user_id, azure_subscription_id=azure_credentials.get('azureSubscriptionId', 'N/A'), azure_client_id=azure_credentials.get('azureClientId', 'N/A'), endpoint="/api/v1/clusters/create", method="POST")
+                logger.debug("CLUSTER_CREATE - Retrieved Azure credentials",
+                           user_id=user_id,
+                           azure_subscription_id=azure_credentials.get('azureSubscriptionId', 'N/A'),
+                           azure_client_id=azure_credentials.get('azureClientId', 'N/A'),
+                           operation="azure_credentials_retrieved",
+                           endpoint="/api/v1/clusters/create",
+                           method="POST")
 
             except Exception as e:
                 logger.error("Failed to get Azure credentials", user_id=user_id, error=str(e), endpoint="/api/v1/clusters/create", method="POST")
@@ -94,6 +99,16 @@ class ClusterCreateView(APIView):
                         "AZURE_CLIENT_SECRET": azure_credentials['azureClientSecret'],
                         "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
                         }
+
+            # DEBUG: Log the environment variables being set
+            logger.debug("CLUSTER_CREATE - Environment variables being set",
+                        user_id=user_id,
+                        subprocess_azure_subscription_id_from_db=env_vars['AZURE_SUBSCRIPTION_ID'],
+                        parent_process_azure_cust_sub_env=os.environ.get('AZURE_CUST_SUB', 'NOT_SET'),
+                        parent_process_azure_subscription_id_env=os.environ.get('AZURE_SUBSCRIPTION_ID', 'NOT_SET'),
+                        operation="env_vars_setup",
+                        endpoint="/api/v1/clusters/create",
+                        method="POST")
 
             # Create cluster record in the local database
             # Get instance_count or use default value of 1
@@ -167,9 +182,20 @@ class ClusterCreateView(APIView):
                 if image_id is not None:
                     cmd.append(str(image_id))
 
+                # DEBUG: Log final subprocess environment
+                final_env = {**os.environ, **env_vars}
+                logger.debug("CLUSTER_CREATE - Final subprocess environment",
+                            user_id=user_id,
+                            final_azure_subscription_id=final_env.get('AZURE_SUBSCRIPTION_ID'),
+                            final_azure_cust_sub=final_env.get('AZURE_CUST_SUB'),
+                            cluster_name=cluster_name,
+                            operation="subprocess_final_env",
+                            endpoint="/api/v1/clusters/create",
+                            method="POST")
+
                 process = subprocess.Popen(
                     cmd,
-                    env={**os.environ, **env_vars},
+                    env=final_env,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     text=True,

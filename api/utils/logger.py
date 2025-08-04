@@ -115,7 +115,7 @@ def format_log_record(record: Dict[str, Any]) -> str:
             extra_parts.append(f"{k}={v_str}")
         formatted += " | " + " | ".join(extra_parts)
 
-    return formatted
+    return formatted + "\n"
 
 
 class LoguruLoggerSingleton:

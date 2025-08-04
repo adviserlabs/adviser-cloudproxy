@@ -126,7 +126,18 @@ echo "Storage mount test file created at $(date)" > ./{actual_mount}/Adviser_Out
 else:
     combined_setup = final_setup
 
-task = Task(setup=combined_setup, run=final_run, workdir=workdir)
+# Create environment variables dict for Azure credentials
+task_envs = {}
+if os.environ.get('AZURE_SUBSCRIPTION_ID'):
+    task_envs['AZURE_SUBSCRIPTION_ID'] = os.environ.get('AZURE_SUBSCRIPTION_ID')
+if os.environ.get('AZURE_CLIENT_ID'):
+    task_envs['AZURE_CLIENT_ID'] = os.environ.get('AZURE_CLIENT_ID')
+if os.environ.get('AZURE_CLIENT_SECRET'):
+    task_envs['AZURE_CLIENT_SECRET'] = os.environ.get('AZURE_CLIENT_SECRET')
+if os.environ.get('AZURE_TENANT_ID'):
+    task_envs['AZURE_TENANT_ID'] = os.environ.get('AZURE_TENANT_ID')
+
+task = Task(setup=combined_setup, run=final_run, workdir=workdir, envs=task_envs)
 ACCESS_TOKEN = os.environ.get("ACCESS_TOKEN", "")
 
 if bucket_name != "":
@@ -169,7 +180,7 @@ if force_new_cluster:
 if not force_new_cluster and bucket_name != "":
     actual_mount = mount if mount != "" else "output"
     from private_skypilot.sky.execution import exec
-    cleanup_task = Task(run=f"rm -rf ~/sky_workdir/{actual_mount}")
+    cleanup_task = Task(run=f"rm -rf ~/sky_workdir/{actual_mount}", envs=task_envs)
     # Don't set resources for cleanup task on existing clusters either
     try:
         exec(cleanup_task, cluster_name=cluster_name, stream_logs=False)

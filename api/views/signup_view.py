@@ -317,7 +317,8 @@ class SignupView(APIView):
                         azure_role_assignment_id=azure_role_assignment_id,
                         azure_service_principal_id=azure_service_principal_id,
                         azure_subscription_req_id=azure_subscription_req_id,
-                        status=org_status
+                        status=org_status,
+                        bypass_payment_validation=False
                     )
                     logger.debug("Organization created in database", org_id=new_org.id, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
                 except Exception as e:

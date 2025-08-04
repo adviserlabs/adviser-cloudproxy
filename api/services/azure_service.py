@@ -27,13 +27,48 @@ class AzureService:
             if not user.org.azure_application_id:
                 raise Exception("Azure credentials not found for this user/organization")
 
+            # Import logger at function level to avoid circular imports
+            from ..utils.logger import get_structured_logger
+            logger = get_structured_logger()
+
+            # DEBUG: Log detailed user and organization info
+            logger.debug("Azure credentials lookup - user details",
+                        user_id=user_id,
+                        retrieved_user_id=user.id,
+                        user_email=getattr(user, 'email', 'N/A'),
+                        org_id=user.org.id,
+                        org_name=getattr(user.org, 'name', 'N/A'),
+                        org_azure_subscription_id=user.org.azure_subscription_id,
+                        subscription_id_type=type(user.org.azure_subscription_id).__name__,
+                        operation="azure_credentials_lookup",
+                        service="azure")
+
+            # Check if the subscription ID is valid
+            if not user.org.azure_subscription_id:
+                logger.error("Azure subscription ID not found in database",
+                           user_id=user_id,
+                           org_id=user.org.id,
+                           operation="azure_credentials_lookup",
+                           service="azure")
+                raise Exception("Azure subscription ID not found in database for this user/organization")
+
             # Return the Azure credentials
-            return {
+            credentials = {
                 "azureClientId": user.org.azure_application_id,
                 "azureClientSecret": user.org.azure_client_secret,
                 "azureTenantId": self.azure_tenant_id,
                 "azureSubscriptionId": user.org.azure_subscription_id,
             }
+
+            # DEBUG: Log the final credentials being returned
+            logger.debug("Azure credentials being returned",
+                        user_id=user_id,
+                        returned_subscription_id=credentials['azureSubscriptionId'],
+                        returned_client_id=credentials['azureClientId'],
+                        operation="azure_credentials_return",
+                        service="azure")
+
+            return credentials
 
         except User.DoesNotExist:
             raise Exception("User not found")

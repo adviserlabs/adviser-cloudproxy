@@ -12,6 +12,16 @@ fi
 if [[ $runMode == "dev" ]] ; then
 	echo 'DEV MODE!!! before restart -----' ; ps fux
 	echo '' ; ( cd .. && mv acp.log acp.log.bak )
+
+	# Skypilot API server needs AWS and Azure credentials
+	source .env && export $(grep '^[^#=]\+=' .env | grep -o '^[^=]\+')
+
+	# Get Skypilot API server up or check its state
+	# TODO: it will send its logs locally, send them to central loc
+	sky check azure aws
+	sky status
+
+	# TODO: it will send its logs locally, send them to central loc
 	ps ax | grep "manage.py runserver" | grep -v grep | awk '{print "kill "$1}' | sh
 	( . ./venv/bin/activate && python manage.py runserver 0.0.0.0:8000 > ../acp.log 2>&1 & disown %1 )
 	sleep 1 ; echo '' ; echo 'DEV MODE!!! after restart -----' ; ps fux
@@ -27,10 +37,16 @@ else
 	# Ensure Django settings module is set
 	export DJANGO_SETTINGS_MODULE="adviser_cloud_proxy.settings"
 
-	# Environment for server
+	# Skypilot API server needs AWS and Azure credentials
 	source .env && export $(grep '^[^#=]\+=' .env | grep -o '^[^=]\+')
 
+	# Get Skypilot API server up or check its state
+	# TODO: it will send its logs locally, send them to central loc
+	sky check azure aws
+	sky status
+
 	# Start Gunicorn with our configuration
+	# TODO: it will send its logs locally, send them to central loc
 	exec gunicorn -c gunicorn_config.py "adviser_cloud_proxy.wsgi:application" >> ../acp.log 2>&1 &
 	disown %1
 

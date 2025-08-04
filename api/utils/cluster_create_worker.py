@@ -55,6 +55,7 @@ def wait_for_cluster_up(cluster_name, timeout_minutes=60):
     timeout_seconds = timeout_minutes * 60
     start_time = time.time()
     check_count = 0
+    cluster_seen_before = False  # Track if we've seen the cluster in the list before
 
     while time.time() - start_time < timeout_seconds:
         try:
@@ -77,6 +78,7 @@ def wait_for_cluster_up(cluster_name, timeout_minutes=60):
                            operation="cluster_status_check")
 
             if cluster_statuses and len(cluster_statuses) > 0:
+                cluster_seen_before = True  # Mark that we've seen the cluster
                 cluster_info = cluster_statuses[0]
                 cluster_status = cluster_info.get('status')
 
@@ -118,46 +120,27 @@ def wait_for_cluster_up(cluster_name, timeout_minutes=60):
 
                 if status_value == 'UP':
                     print(f" - Cluster '{cluster_name}' is {status_value}!", flush=True)
-                    if DEBUG_ENABLED:
-                        logger.debug("Cluster successfully reached UP status",
-                                   cluster_name=cluster_name,
-                                   elapsed_time=f"{elapsed_time:.1f}s",
-                                   check_count=check_count,
-                                   operation="cluster_creation_success")
                     return True
                 elif status_value == 'INIT':
                     print(f" - Cluster '{cluster_name}' is still initializing ({cluster_status})", flush=True)
-                    if DEBUG_ENABLED:
-                        logger.debug("Cluster still in INIT state, continuing to wait",
-                                   cluster_name=cluster_name,
-                                   status=status_value,
-                                   operation="cluster_status_check")
                     # Continue waiting - don't exit the function
                     pass
                 elif status_value == 'STOPPED':
                     print(f" - Cluster '{cluster_name}' failed during creation and is now STOPPED.", flush=True)
                     print(f" - This usually indicates a setup failure or resource allocation issue.", flush=True)
-                    if DEBUG_ENABLED:
-                        logger.debug("Cluster reached STOPPED state - creation failed",
-                                   cluster_name=cluster_name,
-                                   status=status_value,
-                                   operation="cluster_creation_failure")
                     return False
                 else:
                     print(f" - Cluster '{cluster_name}' has unexpected status: {status_value}", flush=True)
                     print(f" - This is unusual - cluster should be INIT, UP, or STOPPED during creation.", flush=True)
-                    if DEBUG_ENABLED:
-                        logger.debug("Cluster has unexpected status - this may indicate an issue",
-                                   cluster_name=cluster_name,
-                                   status=status_value,
-                                   operation="cluster_status_check")
                     return False
             else:
-                print(f" - No status information yet for cluster '{cluster_name}'", flush=True)
-                if DEBUG_ENABLED:
-                    logger.debug("No cluster status information returned - cluster may still be provisioning",
-                               cluster_name=cluster_name,
-                               operation="cluster_status_check")
+                # No cluster found in status - check if it disappeared after being seen
+                if cluster_seen_before:
+                    print(f" - Failure of Cluster '{cluster_name}': gone from cluster list after initialization.", flush=True)
+                    print(f" - Check Adviser API server logs for ResourcesUnavailableError or other failures.", flush=True)
+                    return False
+                else:
+                    print(f" - No status information yet for cluster '{cluster_name}'", flush=True)
 
         except Exception as e:
             print(f" - Error checking cluster status: {str(e)} (this is abnormal)", flush=True)
@@ -173,25 +156,20 @@ def wait_for_cluster_up(cluster_name, timeout_minutes=60):
                            traceback=traceback.format_exc(),
                            operation="cluster_status_check")
 
-        # Wait 10 seconds before checking again
+        # Wait 15 seconds before checking again
         if DEBUG_ENABLED:
-            logger.debug("Sleeping before next status check",
-                       cluster_name=cluster_name,
-                       sleep_duration="10s",
-                       next_check_count=check_count + 1,
-                       operation="cluster_status_check")
-        time.sleep(10)
+            next_check_count = check_count + 1
+            print(f" - Sleeping until next check #{next_check_count}", flush=True)
+
+        time.sleep(15)
 
     print(f"Timeout waiting for cluster '{cluster_name}' to be UP after {timeout_minutes} minutes (1 hour)", flush=True)
-    if DEBUG_ENABLED:
-        logger.debug("Cluster creation timed out",
-                   cluster_name=cluster_name,
-                   check_count=check_count,
-                   timeout_minutes=timeout_minutes,
-                   operation="cluster_creation_timeout")
     return False
 
 setup_command, workdir, cloud, instance_type, region, cluster_name, instance_count, storage_size_gib, image_id = parse_arguments()
+
+# Note: Removed debug logging to avoid interfering with subprocess stdout communication
+
 print(f"setup_command: {setup_command}", flush=True)
 print(f"workdir: {workdir}", flush=True)
 print(f"cloud: {cloud}", flush=True)
@@ -204,7 +182,20 @@ print(f"image_id: {image_id}", flush=True)
 cloud = AWS() if cloud.lower() == "aws" else Azure()
 
 # skypilot uses "num_nodes" for instance count
-task = Task(setup=setup_command, workdir=workdir, num_nodes=instance_count)
+# Create environment variables dict for Azure credentials
+task_envs = {}
+if os.environ.get('AZURE_SUBSCRIPTION_ID'):
+    task_envs['AZURE_SUBSCRIPTION_ID'] = os.environ.get('AZURE_SUBSCRIPTION_ID')
+if os.environ.get('AZURE_CLIENT_ID'):
+    task_envs['AZURE_CLIENT_ID'] = os.environ.get('AZURE_CLIENT_ID')
+if os.environ.get('AZURE_CLIENT_SECRET'):
+    task_envs['AZURE_CLIENT_SECRET'] = os.environ.get('AZURE_CLIENT_SECRET')
+if os.environ.get('AZURE_TENANT_ID'):
+    task_envs['AZURE_TENANT_ID'] = os.environ.get('AZURE_TENANT_ID')
+
+# Note: Task created with Azure environment variables from database
+
+task = Task(setup=setup_command, workdir=workdir, num_nodes=instance_count, envs=task_envs)
 
 # Create resources with optional disk_size and image_id
 resource_kwargs = {
