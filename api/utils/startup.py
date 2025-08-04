@@ -145,10 +145,10 @@ def ensure_azure_authentication():
                     verify_cmd = ['az', 'account', 'show']
                     verify_result = subprocess.run(verify_cmd, capture_output=True, text=True, timeout=10)
 
-                    logger.info("Azure CLI authenticated successfully at startup",
-                              subscription_id=subscription_id,
-                              operation="azure_startup_auth",
-                              service="azure")
+                    logger.debug("Azure CLI authenticated successfully at startup",
+                               subscription_id=subscription_id,
+                               operation="azure_startup_auth",
+                               service="azure")
                 else:
                     logger.error("Failed to set Azure subscription at startup",
                                subscription_id=subscription_id,
