@@ -54,6 +54,12 @@ class ClusterCreateSerializer(serializers.Serializer):
         help_text="Custom AMI ID for ARM64 instances (e.g., ami-12345678). If not specified, Skypilot will auto-select x86_64 AMI."
     )
 
+    short_name = serializers.CharField(
+        required=False,
+        max_length=24,
+        help_text="Short name for the cluster (max 24 UTF-8 characters). If not provided, a semi-random name will be generated."
+    )
+
     def validate_cloud(self, value):
         """Validate the cloud provider."""
         if value.lower() not in ["aws", "azure"]:
@@ -76,6 +82,15 @@ class ClusterCreateSerializer(serializers.Serializer):
         """Validate that the storage size is a positive integer."""
         if value is not None and value <= 0:
             raise serializers.ValidationError("Storage size must be a positive integer (in GiB).")
+        return value
+
+    def validate_short_name(self, value):
+        """Validate that the short_name is within 24 UTF-8 characters."""
+        if value is not None:
+            if len(value.encode('utf-8')) > 24:
+                raise serializers.ValidationError("Short name must be within 24 UTF-8 characters.")
+            if len(value.strip()) == 0:
+                raise serializers.ValidationError("Short name cannot be empty.")
         return value
 
     def validate(self, attrs):

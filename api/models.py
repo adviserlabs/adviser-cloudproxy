@@ -46,6 +46,7 @@ class Cluster(models.Model):
     deleted_at = models.DateTimeField(blank=True, null=True)
     instance_count = models.IntegerField()
     image_id = models.CharField(max_length=256, blank=True, null=True)
+    short_name = models.CharField(max_length=24, blank=True, null=True, help_text='Short name for cluster (max 24 UTF-8 characters)')
 
     class Meta:
         managed = True
