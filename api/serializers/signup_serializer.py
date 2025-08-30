@@ -21,10 +21,8 @@ class PasswordValidator:
             errors.append("Password must contain at least one lowercase letter")
         if not re.search(r'[0-9]', value):
             errors.append("Password must contain at least one digit")
-        if not re.search(r'[!@#$%^&*(),.?":{}|<>\-]', value):
-            errors.append("Password must contain at least one special character (including dash '-')")
-        if re.search(r'\s', value):
-            errors.append("Password must not contain spaces")
+        if not re.search(r'[\W_]', value):
+            errors.append("Password must contain at least one special character")
         if errors:
             raise serializers.ValidationError(errors)
 
