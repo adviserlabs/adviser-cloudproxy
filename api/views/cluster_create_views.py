@@ -47,7 +47,8 @@ class ClusterCreateView(APIView):
                     "zip_file": "binary file content",
                     "instance_count": 2,
                     "storage_size_gib": 512,
-                    "image_id": "ami-0abcdef1234567890"
+                    "image_id": "ami-0abcdef1234567890",
+                    "short_name": "my-cluster"
                 }
             )
         ]
@@ -123,7 +124,8 @@ class ClusterCreateView(APIView):
                     setup=cluster_info['setup'],
                     work_dir=cluster_info['work_dir'],
                     instance_count=instance_count,
-                    image_id=cluster_info.get('image_id', None)
+                    image_id=cluster_info.get('image_id', None),
+                    short_name=cluster_info.get('short_name', None)
                 )
                 logger.info("Cluster to be created", cluster=cluster, user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
                 cluster_id = cluster['id']

@@ -455,7 +455,7 @@ class AdviserRunView(APIView):
                 # 1. Modify setup to create symlink: output_dir -> output_dir-{jobid}
                 original_setup = job_run_info["setup"] or ""
                 skypilot_mount_dir = f"{user_provided_output_dir_symlinked_to_real}-{job_id}"  # This is what Skypilot will mount to
-                symlink_setup = f"ln -sf {skypilot_mount_dir} {user_provided_output_dir_symlinked_to_real}"
+                symlink_setup = f"rm -rf {user_provided_output_dir_symlinked_to_real}; ln -sf {skypilot_mount_dir} {user_provided_output_dir_symlinked_to_real}"
 
                 if original_setup:
                     modified_setup = f"({original_setup}); ({symlink_setup})"
@@ -590,7 +590,7 @@ class AdviserRunView(APIView):
 
             # Implement output directory algorithm: modify setup and run commands
             skypilot_mount_dir = f"{user_provided_output_dir_symlinked_to_real}-{job_id}"  # This is what Skypilot will mount to
-            symlink_setup = f"ln -sf {skypilot_mount_dir} {user_provided_output_dir_symlinked_to_real}"
+            symlink_setup = f"rm -rf {user_provided_output_dir_symlinked_to_real}; ln -sf {skypilot_mount_dir} {user_provided_output_dir_symlinked_to_real}"
             cleanup_run = f"rm -rf {user_provided_output_dir_symlinked_to_real}"
 
             logger.info("OUTPUT_DIR_ALGORITHM: Directory configuration", user_requested_dir=user_provided_output_dir_symlinked_to_real, skypilot_mount_dir=skypilot_mount_dir, bucket_name=bucket_name)

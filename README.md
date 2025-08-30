@@ -7,57 +7,9 @@ thin client.
 
 ### .env File
 
-Put this into your .env:
-
-```
-# Auth0 config, API keys, secrets
-AUTH0_AUDIENCE=stage.adviser.sh
-ISSUER_BASE_URL=https://dev-le2qzrlppauyhn68.us.auth0.com
-AUTH0_MANAGEMENT_CLIENT_ID=SbZAEL5VPIaRHUSPphjRrCDI6dssYQ7T
-AUTH0_MANAGEMENT_CLIENT_SECRET=***REMOVED***
-AUTH0_ADVISER_WEB_CLIENT_ID=DERwNUVwlDh3j9lf2d2aEbHSyzM4KSd9
-AUTH0_ADVISER_WEB_CLIENT_SECRET=***REMOVED***
-AUTH0_DB_CONNECTION=Username-Password-Authentication
-AUTH0_BETA_USER_ROLE=***REMOVED***
-
-# Database - DATABASE_URL may be deprecated
-DATABASE_URL=mysql+pymysql://admin:....@adviser-stage-backend-db.cnqc0gcu6ssu.us-west-2.rds.amazonaws.com:3306/adviser
-MYSQL_USERNAME=admin
-MYSQL_PWD=...
-MYSQL_HOST=adviser-stage-backend-db.cnqc0gcu6ssu.us-west-2.rds.amazonaws.com
-MYSQL_DBNAME=adviser
-
-# Stripe API keys
-STRIPE_PUBLISHABLE_KEY=...
-STRIPE_SECRET_KEY=...
-# What is this?
-STRIPE_CUSTOMER_API_KEY=...
-
-# AWS secrets - yes EAST for both prod/stage
-AWS_ACCESS_KEY_ID=...
-AWS_SECRET_ACCESS_KEY=.........
-AWS_REGION=us-east-2
-
-# Azure secrets - can turn off Azure entirely with ENABLE_AZURE=False
-AZURE_CLIENT_ID=...-...-...-...-...
-AZURE_CLIENT_SECRET=....
-AZURE_TENANT_ID=a1114349-...-...-...-...
-AZURE_SUBSCRIPTION_ID=48cf3128-...-...-...-...
-ENABLE_AZURE=True
-
-# the web GUI
-FRONTEND_URL=https://console.prod.adviser.sh
-
-# Django-related config
-ADVISER_ENV=prod
-LOG_LEVEL=INFO
-MAX_WORKER_PROCESSES=4
-PRIVATE_IP='*'
-SECRET_KEY=......
-
-# ADVISER_PHASE=BETA means no-one will ever have to pay on this environment
-ADVISER_PHASE=BETA
-```
+Get the .env from AdviserSync (for now) and later will go in AWS Secrets
+Manager. THIS IS IMPORTANT.  Nothing will work if you don't do this. Put it in
+the directory where you check out the code.
 
 ### Installation Steps
 
@@ -65,6 +17,12 @@ ADVISER_PHASE=BETA
 # sudo dnf -y install git python rsync # may be needed first
 git clone --recurse-submodules git@github.com:adviserlabs/adviser-cloudproxy.git
 cd adviser-cloudproxy
+
+# this gets us on a special Adviser-specific 0.9.3 branch with fixes
+git submodule set-branch -b releases/0.9.3 private_skypilot
+git submodule sync
+git submodule update --init --remote private_skypilot
+
 
 # Set up Django
 python -m venv venv  # First time only
@@ -74,8 +32,9 @@ pip install -r requirements.txt
 # Set up skypilot - MAKE SURE IN THE VENV if you came here from the future!
 (
     cd private_skypilot/
-    git pull --tags      #get all the tags, not needed at first, but will be needed later on
-    git checkout v0.9.3  #TODO, update this if we update to a later version of skypilot
+    # the following has been replaced by above
+    # git pull --tags      #get all the tags, not needed at first, but will be needed later on
+    # git checkout v0.9.3  #TODO, update this if we update to a later version of skypilot
     pip install -e ".[aws]"
     pip install -e ".[azure]"
 )

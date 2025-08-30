@@ -2,16 +2,21 @@ import os
 from datetime import datetime
 from django.utils import timezone
 from ..models import User, Cluster, Organization
+from ..utils.name_generator import generate_random_name
 
 class ClusterService:
     def __init__(self):
         pass
 
-    def create_cluster(self, user_id, cloud, instance_type, region, setup, work_dir, status="PENDING", instance_count=1, image_id=None):
+    def create_cluster(self, user_id, cloud, instance_type, region, setup, work_dir, status="PENDING", instance_count=1, image_id=None, short_name=None):
         """Create a new cluster in the database"""
         try:
             # Get user with org_id
             user = User.objects.select_related('org').get(id=user_id)
+
+            # Generate short_name if not provided
+            if short_name is None:
+                short_name = generate_random_name(10)
 
             # Create cluster record using Django ORM
             cluster = Cluster.objects.create(
@@ -26,6 +31,7 @@ class ClusterService:
                 region=region,
                 instance_count=instance_count,
                 image_id=image_id,
+                short_name=short_name,
                 created_at=timezone.now(),
                 deleted_at=None
             )
@@ -48,6 +54,7 @@ class ClusterService:
                 "region": cluster.region,
                 "instance_count": cluster.instance_count,
                 "image_id": cluster.image_id,
+                "short_name": cluster.short_name,
                 "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
                 "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
             }
@@ -140,6 +147,7 @@ class ClusterService:
                     "region": cluster.region,
                     "instance_count": cluster.instance_count,
                     "image_id": cluster.image_id,
+                    "short_name": cluster.short_name,
                     "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
                     "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
                 }
@@ -183,6 +191,7 @@ class ClusterService:
                     "region": cluster.region,
                     "instance_count": cluster.instance_count,
                     "image_id": cluster.image_id,
+                    "short_name": cluster.short_name,
                     "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
                     "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
                 }
@@ -237,6 +246,7 @@ class ClusterService:
                     "region": cluster.region,
                     "instance_count": cluster.instance_count,
                     "image_id": cluster.image_id,
+                    "short_name": cluster.short_name,
                     "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
                     "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
                 }
@@ -282,6 +292,7 @@ class ClusterService:
                 "region": cluster.region,
                 "instance_count": cluster.instance_count,
                 "image_id": cluster.image_id,
+                "short_name": cluster.short_name,
                 "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
                 "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
             }
@@ -315,6 +326,7 @@ class ClusterService:
                 "region": cluster.region,
                 "instance_count": cluster.instance_count,
                 "image_id": cluster.image_id,
+                "short_name": cluster.short_name,
                 "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
                 "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
             }
