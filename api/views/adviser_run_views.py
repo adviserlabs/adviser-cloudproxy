@@ -416,6 +416,8 @@ class AdviserRunView(APIView):
                 unzipped_folder_path = f"{WORK_DIR_UPLOADS_DIR}/{folder_name}_workdir"
                 job_run_info['work_dir'] = unzipped_folder_path
 
+                logger.info("WARNING: adviser_run_views code path reached that does not inject secrets.  If your job expects secrets to be injected, that may not happen.  This code path should not be reached.")
+
                 # Always create a bucket for job output - default to "output" if no mount specified
                 mount_dir = job_run_info["mount"] if job_run_info["mount"] != "" else "output"
 

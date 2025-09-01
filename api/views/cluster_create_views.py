@@ -1,3 +1,4 @@
+import json
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
@@ -30,6 +31,63 @@ class ClusterCreateView(APIView):
     This endpoint creates a new cluster in the specified cloud provider with the given configuration.
     """
     permission_classes = [IsAuthenticated]
+
+    def _InjectSecrets(self, workdir, user_id, logger):
+        from ..models import User
+        user = User.objects.select_related('org').get(id=user_id)
+        org_id = user.org.id
+        org_name = user.org.name
+
+        logger.debug("Injecting secrets into workdir... ",
+                    user_id=user_id,
+                    org_id=org_id,
+                    org_name=org_name,
+                    endpoint="/api/v1/adviser/run",
+                    method="POST")
+        
+        if org_id == 46 or org_id == 26: # prod and stag IDs for CTC orgs, respectively
+            logger.debug("Org matches CTC identifier, injecting CTC secrets")
+
+            import boto3
+            from botocore.exceptions import ClientError
+
+            def get_secret(key):
+
+                secret_name = "ctc-azure-ra"
+                region_name = "us-east-2"
+
+                # Create a Secrets Manager client
+                session = boto3.session.Session()
+                client = session.client(
+                    service_name='secretsmanager',
+                    region_name=region_name
+                )
+
+                try:
+                    get_secret_value_response = client.get_secret_value(
+                        SecretId=secret_name
+                    )
+                except ClientError as e:
+                    # For a list of exceptions thrown, see
+                    # https://docs.aws.amazon.com/secretsmanager/latest/apireference/API_GetSecretValue.html
+                    raise e
+
+                secret = json.loads(get_secret_value_response['SecretString']).get(key)
+
+                return secret
+            
+            client_id = get_secret('ctc-azure-ra-application-client-id')
+            tenant_id = get_secret('ctc-azure-ra-tenant-id')
+            secret = get_secret('ctc-azure-ra-secret')
+
+            logger.debug("Secrets obtained from AWS Secrets Manager")
+
+            os.makedirs(workdir + '/.secrets', exist_ok=True) 
+            with open(workdir + '/.secrets/ctc-azure-ra.txt', 'w') as f:
+                f.write(client_id + '\n')
+                f.write(tenant_id + '\n')
+                f.write(secret)
+                logger.debug("Successfully wrote secrets to file")
 
     @extend_schema(
         request=ClusterCreateSerializer,
@@ -145,6 +203,9 @@ class ClusterCreateView(APIView):
             # Get the path to the unzipped folder
             unzipped_folder_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster_name}_workdir"
             cluster_info['work_dir'] = unzipped_folder_path
+
+            # Inject any secrets into the workdir for syncing to the cluster
+            self._InjectSecrets(unzipped_folder_path, user_id, logger)
 
             def on_process_complete(exit_code):
                 # This function will be called after the process completes
