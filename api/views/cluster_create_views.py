@@ -44,7 +44,7 @@ class ClusterCreateView(APIView):
                     org_name=org_name,
                     endpoint="/api/v1/adviser/run",
                     method="POST")
-        
+
         if org_id == 46 or org_id == 26: # prod and stag IDs for CTC orgs, respectively
             logger.debug("Org matches CTC identifier, injecting CTC secrets")
 
@@ -75,14 +75,14 @@ class ClusterCreateView(APIView):
                 secret = json.loads(get_secret_value_response['SecretString']).get(key)
 
                 return secret
-            
+
             client_id = get_secret('ctc-azure-ra-application-client-id')
             tenant_id = get_secret('ctc-azure-ra-tenant-id')
             secret = get_secret('ctc-azure-ra-secret')
 
             logger.debug("Secrets obtained from AWS Secrets Manager")
 
-            os.makedirs(workdir + '/.secrets', exist_ok=True) 
+            os.makedirs(workdir + '/.secrets', exist_ok=True)
             with open(workdir + '/.secrets/ctc-azure-ra.txt', 'w') as f:
                 f.write(client_id + '\n')
                 f.write(tenant_id + '\n')
