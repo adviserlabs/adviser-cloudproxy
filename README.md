@@ -14,7 +14,7 @@ the directory where you check out the code.
 ### Installation Steps
 
 ```bash
-# sudo dnf -y install git python rsync go # may be needed first
+# sudo dnf -y install git python rsync go make # may be needed first
 git clone --recurse-submodules git@github.com:adviserlabs/adviser-cloudproxy.git
 cd adviser-cloudproxy
 
