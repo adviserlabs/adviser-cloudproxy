@@ -2,7 +2,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from api.serializers import AdviserRunSerializer
-from api.utils.logger import get_structured_logger, filter_subprocess_output_regex
+from api.utils.logger import get_structured_logger, filter_subprocess_output_regex, inspect_adviser_runner_messages
 from rest_framework import status
 from django.http import StreamingHttpResponse
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiExample
@@ -12,7 +12,7 @@ import os
 import requests
 import subprocess
 from ..utils.constants import WORK_DIR_UPLOADS_DIR
-from ..utils.file_utils import unzip_and_rename
+from ..utils.file_utils import unzip_and_rename, copy_adviser_runner_binary, wrap_command_with_adviser_runner
 from django.core.files.storage import default_storage
 from django.core.files.base import ContentFile
 from private_skypilot.sky import Storage, StoreType, StorageMode
@@ -170,13 +170,13 @@ class AdviserRunView(APIView):
                                 bufsize=1
                             )
 
-                            # Update job status to RUNNING once worker process starts successfully
+                            # Update job status to STARTED once worker process starts successfully
                             if retry_count == 0:  # Only update status on first attempt
                                 try:
-                                    job_service.update_job_status(job_id, "RUNNING")
-                                    logger.info("Job status updated to RUNNING", job_id=job_id, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                                    job_service.update_job_status(job_id, "STARTED")
+                                    logger.info("Job status updated to STARTED", job_id=job_id, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
                                 except Exception as e:
-                                    logger.error("Failed to update job status to RUNNING", job_id=job_id, error=str(e), user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                                    logger.error("Failed to update job status to STARTED", job_id=job_id, error=str(e), user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
 
                             # Track output to detect if stream ended prematurely
                             output_lines = []
@@ -195,42 +195,11 @@ class AdviserRunView(APIView):
                                 nonlocal process_completed
                                 exit_code = process.wait()
                                 process_completed = True
-                                logger.info("Job completed", job_id=job_id, exit_code=exit_code, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                                logger.info("Job process completed", job_id=job_id, exit_code=exit_code, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
 
-                                # Update job status based on exit code
-                                if exit_code != 0:
-                                    job_status = "FAIL"
-                                    logger.info("Job failed", job_id=job_id, exit_code=exit_code, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
-                                else:
-                                    job_status = "SUCCESS"
-                                    logger.info("Job succeeded", job_id=job_id, exit_code=exit_code, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
-
-                                logger.info("Attempting to update job status", job_id=job_id, job_status=job_status, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
-                                try:
-                                    result = job_service.update_job_status(job_id, job_status)
-                                    logger.info("Job status update result", job_id=job_id, result=result, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
-                                    logger.info("Job status successfully updated", job_id=job_id, job_status=job_status, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
-
-                                    # Double-check by reading the job back
-                                    time.sleep(0.5)  # Brief delay to ensure persistence
-                                    try:
-                                        from ..utils import get_user_id_from_request
-                                        # We don't have user_id here, so let's get job without user validation
-                                        from ..models import Job
-                                        try:
-                                            job = Job.objects.get(id=job_id)
-                                            actual_status = job.status
-                                        except Job.DoesNotExist:
-                                            actual_status = "NOT_FOUND"
-                                        logger.info("VERIFICATION: Job actual status in DB", job_id=job_id, actual_status=actual_status, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
-                                    except Exception as verify_error:
-                                        logger.error("Failed to verify job status", job_id=job_id, error=str(verify_error), user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
-
-                                except Exception as e:
-                                    logger.error("Failed to update job status", job_id=job_id, job_status=job_status, error=str(e), user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
-                                    logger.error("Exception details", job_id=job_id, exception_class=e.__class__.__name__, error=str(e), user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
-                                    import traceback
-                                    logger.error("Traceback", job_id=job_id, traceback=traceback.format_exc(), user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                                # Note: Job status updates are now handled by AdviserRunner stream inspection
+                                # The adviser_runner binary will emit AdviserRunner::UserJobStatus messages
+                                # which are automatically processed by inspect_adviser_runner_messages()
 
                                 # Set cluster status based on whether it's new or existing
                                 if is_new_cluster:
@@ -253,6 +222,10 @@ class AdviserRunView(APIView):
                             # Stream output and collect for analysis
                             for line in process.stdout:
                                 filtered_line = filter_subprocess_output_regex(line)
+
+                                # Inspect line for AdviserRunner messages (before filtering affects the line)
+                                inspect_adviser_runner_messages(line, str(job_id))
+
                                 if filtered_line.strip():
                                     output_lines.append(filtered_line)
 
@@ -416,6 +389,12 @@ class AdviserRunView(APIView):
                 unzipped_folder_path = f"{WORK_DIR_UPLOADS_DIR}/{folder_name}_workdir"
                 job_run_info['work_dir'] = unzipped_folder_path
 
+                # Copy adviser_runner binary to workdir if available
+                if copy_adviser_runner_binary(unzipped_folder_path):
+                    logger.info("adviser_runner binary copied to workdir", workdir=unzipped_folder_path, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                else:
+                    logger.error("adviser_runner binary not available or failed to copy", workdir=unzipped_folder_path, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+
                 logger.info("WARNING: adviser_run_views code path reached that does not inject secrets.  If your job expects secrets to be injected, that may not happen.  This code path should not be reached.")
 
                 # Always create a bucket for job output - default to "output" if no mount specified
@@ -464,9 +443,10 @@ class AdviserRunView(APIView):
                 else:
                     modified_setup = symlink_setup
 
-                # 2. Modify run command to cleanup symlink after job completes
+                # 2. Wrap user command with adviser_runner and add cleanup
                 original_run = job_run_info["run"]
-                modified_run = f"({original_run}); rm -rf {user_provided_output_dir_symlinked_to_real}"
+                wrapped_user_command = wrap_command_with_adviser_runner(original_run)
+                modified_run = f"({wrapped_user_command}); rm -rf {user_provided_output_dir_symlinked_to_real}"
 
                 logger.info("OUTPUT_DIR_ALGORITHM: Directory configuration", user_requested_dir=user_provided_output_dir_symlinked_to_real, skypilot_mount_dir=skypilot_mount_dir, bucket_name=bucket_name)
 
@@ -562,6 +542,12 @@ class AdviserRunView(APIView):
             unzipped_folder_path = f"{WORK_DIR_UPLOADS_DIR}/{folder_name}_workdir"
             job_run_info['work_dir'] = unzipped_folder_path
 
+            # Copy adviser_runner binary to workdir if available
+            if copy_adviser_runner_binary(unzipped_folder_path):
+                logger.info("adviser_runner binary copied to workdir", workdir=unzipped_folder_path, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+            else:
+                logger.error("adviser_runner binary not available or failed to copy", workdir=unzipped_folder_path, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+
             # Always create a bucket for job output - default to "output" if no mount specified
             mount_dir = job_run_info["mount"] if job_run_info["mount"] != "" else "output"
 
@@ -598,11 +584,14 @@ class AdviserRunView(APIView):
             logger.info("OUTPUT_DIR_ALGORITHM: Directory configuration", user_requested_dir=user_provided_output_dir_symlinked_to_real, skypilot_mount_dir=skypilot_mount_dir, bucket_name=bucket_name)
 
             # Stream output from unified worker (use existing cluster)
-            # Combine setup, symlink creation, run commands, and cleanup using bash subshells
+            # Wrap only the user's command with adviser_runner
+            wrapped_user_command = wrap_command_with_adviser_runner(job_run_info['run'])
+
+            # Combine setup, symlink creation, wrapped run commands, and cleanup using bash subshells
             if job_run_info['setup'] and job_run_info['setup'].strip():
-                setup_and_run_cmd = f"( {job_run_info['setup']} ); ( {symlink_setup} ) && ( {job_run_info['run']} ); {cleanup_run}"
+                setup_and_run_cmd = f"( {job_run_info['setup']} ); ( {symlink_setup} ) ; ( {wrapped_user_command} ); {cleanup_run}"
             else:
-                setup_and_run_cmd = f"( {symlink_setup} ) && ( {job_run_info['run']} ); {cleanup_run}"
+                setup_and_run_cmd = f"( {symlink_setup} ) ; ( {wrapped_user_command} ); {cleanup_run}"
             unified_worker_cmd = ["python3", "-u", "api/utils/adviser_run_launch_worker.py",
                     setup_and_run_cmd, "", job_run_info["work_dir"],
                     cluster_info["cloud"], cluster_info["instance_type"],

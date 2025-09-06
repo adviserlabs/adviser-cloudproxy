@@ -324,6 +324,7 @@ def apply_regex_filters(line: str, filter_rules: list) -> str:
 SUBPROCESS_FILTER_RULES = [
     (r".*?networkx backend defined more than once: nx-loopback.*$", ""),
     (r".*?backends\.update\(_get_backends\(\"networkx\.backends\"\)\).*$", ""),
+    (r"^.*?Job finished \(status: .+?\)\..*$", ""),
     (r"private_skypilot\.sky\.execution:", ""),
     (r"-> \~/sky_", "~/adviser_"),
     (r"sky\.exceptions\.", "adviser.exceptions."),
@@ -354,3 +355,125 @@ def filter_subprocess_output_regex(line: str) -> str:
         return line
 
     return apply_regex_filters(line, SUBPROCESS_FILTER_RULES)
+
+
+def inspect_adviser_runner_messages(line: str, job_id: Optional[str] = None) -> bool:
+    """
+    Inspect output lines for AdviserRunner:: messages and take appropriate actions.
+
+    This function looks for specific AdviserRunner messages in the stream and performs
+    actions like updating job status in the database.
+
+    Args:
+        line: A line of subprocess output to inspect
+        job_id: The current job ID to update (optional, required for status updates)
+
+    Returns:
+        bool: True if an AdviserRunner message was found and processed, False otherwise
+
+    Example messages:
+        - "AdviserRunner::UserJobStatus=SUCCESS"
+        - "AdviserRunner::UserJobStatus=FAILURE (9)"
+        - "AdviserRunner::UserJobProgress=50"
+    """
+    if not line or 'AdviserRunner::' not in line:
+        return False
+
+    logger = get_structured_logger()
+
+    # Pattern for job status messages: AdviserRunner::UserJobStatus=STATUS [optional (exit_code)]
+    exit_status_pattern = r'AdviserRunner::UserJobStatus=(\w+)(?:\s+\((\d+)\))?'
+    exit_match = re.search(exit_status_pattern, line)
+
+    if exit_match:
+        status = exit_match.group(1)  # SUCCESS, FAILURE, etc.
+        exit_code = exit_match.group(2)  # Optional exit code
+
+        logger.info("AdviserRunner job status detected",
+                   status=status,
+                   exit_code=exit_code,
+                   job_id=job_id,
+                   operation="stream_inspection")
+
+        if job_id:
+            try:
+                # Import here to avoid circular imports
+                from ..services.job_service import JobService
+                from ..utils.status_constants import validate_job_status
+
+                job_service = JobService()
+
+                # Map AdviserRunner status to job status
+                status_mapping = {
+                    'SUCCESS': 'SUCCESS',
+                    'FAILURE': 'FAIL',
+                }
+
+                db_status = status_mapping.get(status, status)
+
+                # Validate and update job status
+                try:
+                    validated_status = validate_job_status(db_status)
+                    job_service.update_job_status(job_id, validated_status)
+
+                    logger.info("Job status updated from AdviserRunner message",
+                               job_id=job_id,
+                               old_status="RUNNING",  # Assume it was running
+                               new_status=validated_status,
+                               exit_code=exit_code,
+                               operation="stream_inspection_status_update")
+
+                except Exception as status_error:
+                    logger.error("Failed to update job status from AdviserRunner message",
+                                job_id=job_id,
+                                status=db_status,
+                                error=str(status_error),
+                                operation="stream_inspection_status_update")
+
+            except Exception as e:
+                logger.error("Error processing AdviserRunner job status",
+                            job_id=job_id,
+                            status=status,
+                            error=str(e),
+                            operation="stream_inspection")
+        else:
+            logger.warning("AdviserRunner job status detected but no job_id provided",
+                          status=status,
+                          operation="stream_inspection")
+
+        return True
+
+    # Pattern for progress messages: AdviserRunner::UserJobProgress=NUMBER
+    progress_pattern = r'AdviserRunner::UserJobProgress=(\d+)'
+    progress_match = re.search(progress_pattern, line)
+
+    if progress_match:
+        progress = progress_match.group(1)
+
+        logger.info("AdviserRunner progress detected",
+                   progress=progress,
+                   job_id=job_id,
+                   operation="stream_inspection")
+
+        # TODO: In the future, we might want to:
+        # 1. Update job progress in database
+        # 2. Send progress updates to clients via WebSocket
+        # 3. Update job status to RUNNING if it was IDLE
+
+        return True
+
+    # Pattern for other AdviserRunner messages
+    general_pattern = r'AdviserRunner::(.*)'
+    general_match = re.search(general_pattern, line)
+
+    if general_match:
+        message = general_match.group(1)
+
+        logger.debug("AdviserRunner message detected",
+                    message=message,
+                    job_id=job_id,
+                    operation="stream_inspection")
+
+        return True
+
+    return False

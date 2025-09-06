@@ -3,6 +3,7 @@ from datetime import datetime
 from django.utils import timezone
 from ..models import User, Cluster, Organization
 from ..utils.name_generator import generate_random_name
+from ..utils.status_constants import validate_cluster_status
 
 class ClusterService:
     def __init__(self):
@@ -10,6 +11,12 @@ class ClusterService:
 
     def create_cluster(self, user_id, cloud, instance_type, region, setup, work_dir, status="PENDING", instance_count=1, image_id=None, short_name=None):
         """Create a new cluster in the database"""
+        # Validate the status
+        try:
+            validated_status = validate_cluster_status(status)
+        except ValueError as e:
+            raise Exception(f"Invalid cluster status: {str(e)}")
+
         try:
             # Get user with org_id
             user = User.objects.select_related('org').get(id=user_id)
@@ -23,7 +30,7 @@ class ClusterService:
                 name='',  # Will be updated below
                 cloud=cloud,
                 org_id=user.org.id,
-                status=status,
+                status=validated_status,
                 work_dir=work_dir,
                 setup=setup,
                 user_id=user_id,
@@ -68,17 +75,23 @@ class ClusterService:
 
     def update_cluster_status(self, cluster_id, status):
         """Update cluster status in the database"""
+        # Validate the status using canonical validation
         try:
-            if status == "DELETED":
+            validated_status = validate_cluster_status(status)
+        except ValueError as e:
+            raise Exception(f"Invalid cluster status: {str(e)}")
+
+        try:
+            if validated_status == "DELETED":
                 # Update with deleted_at timestamp
                 updated_rows = Cluster.objects.filter(id=cluster_id).update(
-                    status=status,
+                    status=validated_status,
                     deleted_at=timezone.now()
                 )
             else:
                 # Regular status update
                 updated_rows = Cluster.objects.filter(id=cluster_id).update(
-                    status=status
+                    status=validated_status
                 )
 
             # Check if the cluster exists

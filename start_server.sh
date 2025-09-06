@@ -33,7 +33,7 @@ sky status
 
 if [[ $runMode == "dev" ]] ; then
 	echo 'DEV MODE!!! before restart -----' ; ps fux
-	echo '' ; ( cd .. && mv acp.log acp.log.bak )
+	echo '' ; ( cd .. && mv acp.log acp.log.bak ) || echo " x Moving Logs Failure, probably fine. Continuing anyway."
 
 	# shut down previous server
 	ps axww | grep "manage.py runserver" | grep -v grep | awk '{print "kill "$1}' | sh

@@ -2,6 +2,7 @@ import os
 import logging
 from django.utils import timezone
 from ..models import Job, User
+from ..utils.status_constants import validate_job_status
 
 logger = logging.getLogger(__name__)
 
@@ -64,30 +65,11 @@ class JobService:
 
     def update_job_status(self, job_id, status):
         """Update job status in the database"""
-        # Map various input status names to database values
-        status_mapping = {
-            # Success mappings
-            'SUCCESS': 'SUCCESS',
-            'COMPLETED': 'SUCCESS',
-            'DONE': 'SUCCESS',
-            'SUCCEEDED': 'SUCCESS',
-            # Failure mappings
-            'FAIL': 'FAIL',
-            'FAILED': 'FAIL',
-            'ERROR': 'FAIL',
-            'FAILURE': 'FAIL',
-            # Direct mappings
-            'PENDING': 'PENDING',
-            'RUNNING': 'RUNNING'
-        }
-
-        # Convert to database value
-        db_status = status_mapping.get(status.upper(), status.upper())
-
-        # Validate against database values
-        valid_db_statuses = ['PENDING', 'RUNNING', 'SUCCESS', 'FAIL']
-        if db_status not in valid_db_statuses:
-            raise Exception(f"Invalid status '{status}' (maps to '{db_status}'). Must map to one of: {', '.join(valid_db_statuses)}")
+        # Validate and normalize the status using canonical validation
+        try:
+            db_status = validate_job_status(status)
+        except ValueError as e:
+            raise Exception(str(e))
 
         try:
             # Get the job

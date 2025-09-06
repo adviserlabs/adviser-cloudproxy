@@ -54,15 +54,12 @@ class Cluster(models.Model):
 
 
 class Job(models.Model):
-    STATUS_CHOICES = [
-        ('PENDING', 'Pending'),
-        ('RUNNING', 'Running'),
-        ('SUCCESS', 'Success'),
-        ('FAIL', 'Fail'),
-    ]
+    # Valid status values (all caps): PENDING, TRANSFER, DEPLOYED, STARTED, RUNNING, IDLE, SUCCESS, FAIL
+    # Status transitions: PENDING -> TRANSFER -> DEPLOYED -> STARTED -> RUNNING -> (SUCCESS|FAIL)
+    # IDLE can occur during RUNNING state for jobs that are temporarily inactive
 
     user = models.ForeignKey('User', models.DO_NOTHING)
-    status = models.CharField(max_length=9, choices=STATUS_CHOICES, default='PENDING')
+    status = models.CharField(max_length=24, default='PENDING', help_text='Valid values: PENDING, TRANSFER, DEPLOYED, STARTED, RUNNING, IDLE, SUCCESS, FAIL')
     work_dir = models.CharField(max_length=191)
     run = models.CharField(max_length=191)
     setup = models.CharField(max_length=191, blank=True, null=True)

@@ -2,7 +2,7 @@ import random
 
 def generate_random_name(num_letters=10):
     """
-    Generate a semi-random pronounceable name based on the Perl randomName.pl logic.
+    Generate a semi-random pronounceable short_name
 
     Args:
         num_letters (int): Target length of the name (default: 10)
@@ -61,8 +61,8 @@ def add_smart_letters(word, num_letters):
     Returns:
         str: Extended word
     """
-    vowels = "aeiou"
-    consonants = "bcdfghjklmnpqrstvwxyz"
+    vowels = "aeiouy"
+    consonants = "bcdfghjklmnpqrstvwxz"
 
     for _ in range(num_letters):
         if ends_in_vowel(word):
@@ -84,4 +84,4 @@ def ends_in_vowel(word):
     """
     if not word:
         return False
-    return word[-1].lower() in "aeiou"
+    return word[-1].lower() in "aeiouy"

@@ -14,7 +14,7 @@ the directory where you check out the code.
 ### Installation Steps
 
 ```bash
-# sudo dnf -y install git python rsync # may be needed first
+# sudo dnf -y install git python rsync go # may be needed first
 git clone --recurse-submodules git@github.com:adviserlabs/adviser-cloudproxy.git
 cd adviser-cloudproxy
 
@@ -38,6 +38,9 @@ pip install -r requirements.txt
     pip install -e ".[aws]"
     pip install -e ".[azure]"
 )
+
+# Build the Adviser Runner
+( cd adviser_runner && make linux )
 ```
 
 Be sure whenever you start the server, that you've activated the Virtual Env in the
@@ -70,57 +73,6 @@ git pull    # ensure running latest code
 ```
 
 Add .env file. This is chock full of secrets, so get the real thing from an authoritative person.
-But for reference, it looks a bit like this:
-
-```
-# Auth0 config, API keys, secrets
-AUTH0_AUDIENCE=https://adviser.sh
-ISSUER_BASE_URL=https://adviserlabs.us.auth0.com/
-AUTH0_MANAGEMENT_CLIENT_ID=...
-AUTH0_MANAGEMENT_CLIENT_SECRET=.....
-AUTH0_ADVISER_WEB_CLIENT_ID=...
-AUTH0_ADVISER_WEB_CLIENT_SECRET=...
-AUTH0_DB_CONNECTION=Username-Password-Authentication
-AUTH0_BETA_USER_ROLE=...
-
-# Database
-DATABASE_URL=mysql+pymysql://...prod-backend-db.cj4egkaaqbpz.us-east-2.rds.amazonaws.com:3306/adviser
-MYSQL_USERNAME=admin
-MYSQL_PWD=...
-MYSQL_HOST=adviser-prod-backend-db.cj4egkaaqbpz.us-east-2.rds.amazonaws.com
-MYSQL_DBNAME=adviser
-
-# Stripe API keys
-STRIPE_PUBLISHABLE_KEY=...
-STRIPE_SECRET_KEY=...
-# What is this?
-STRIPE_CUSTOMER_API_KEY=...
-
-# AWS secrets - yes EAST for both prod/stage
-AWS_ACCESS_KEY_ID=...
-AWS_SECRET_ACCESS_KEY=.........
-AWS_REGION=us-east-2
-
-# Azure secrets - can turn off Azure entirely with ENABLE_AZURE=False
-AZURE_CLIENT_ID=...-...-...-...-...
-AZURE_CLIENT_SECRET=....
-AZURE_TENANT_ID=a1114349-...-...-...-...
-AZURE_SUBSCRIPTION_ID=48cf3128-...-...-...-...
-ENABLE_AZURE=True
-
-# the web GUI
-FRONTEND_URL=https://console.prod.adviser.sh
-
-# Django-related config
-ADVISER_ENV=prod
-LOG_LEVEL=INFO
-MAX_WORKER_PROCESSES=4
-PRIVATE_IP='*'
-SECRET_KEY=......
-
-# ADVISER_PHASE=BETA means no-one will ever have to pay on this cluster
-#ADVISER_PHASE=BETA
-```
 
 Start server with logs into acp.log:
 
