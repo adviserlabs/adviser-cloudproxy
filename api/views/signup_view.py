@@ -300,7 +300,13 @@ class SignupView(APIView):
 
             # 7. Create organization in Adviser database (if not already existing and user is new)
             if not db_org_already_existed and not db_user_already_existed:
-                org_status = "PENDING"  # Default status for new organizations
+                org_status = "ACTIVE"
+                envs = [aws_cust_acct, aws_cust_req_id, azure_cust_sub, azure_cust_application_id, azure_cust_client_secret, azure_cust_role_assignment_id, azure_cust_service_principal_id]
+                for env in envs:
+                    if env == "Dynamic":
+                        org_status = "PENDING"
+                        break
+
                 logger.debug("Creating organization", user_email=user_email, org_name=prefixed_org_name, org_status=org_status, endpoint="/api/v1/signup", method="POST")
 
                 # Create organization using Django ORM
