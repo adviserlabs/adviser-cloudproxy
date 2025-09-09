@@ -68,64 +68,52 @@ class SignupView(APIView):
 
         try:
             # Track what already exists vs what we create
-            stripe_already_existed = False
-            db_user_already_existed = False
-            db_org_already_existed = False
             auth0_user_id = None
             stripe_customer = None
 
-            # 1. Check if user already exists in Stripe
+            # Check if email already exists in Stripe
             try:
                 stripe.api_key = settings.STRIPE_SECRET_KEY
                 stripe_customers = stripe.Customer.list(email=user_email)
                 if stripe_customers.data:
-                    stripe_already_existed = True
                     stripe_customer = stripe_customers.data[0]
                     logger.warning("User already exists in Stripe, continuing signup process", user_email=user_email, endpoint="/api/v1/signup", method="POST")
             except stripe.error.StripeError as e:
                 logger.error("Stripe error checking existing customer", user_email=user_email, error=str(e), endpoint="/api/v1/signup", method="POST")
                 # Continue anyway, we'll handle Stripe creation later
 
-            # 2. Check if user exists in Adviser database
             # Check if user exists in Adviser database using Django ORM
             try:
                 existing_db_user = User.objects.select_related('org').get(email=user_email)
-                db_user_already_existed = True
-                auth0_user_id = existing_db_user.id
-                logger.warning("User already exists in Adviser database, continuing signup process", user_email=user_email, user_status=existing_db_user.status, org_name=existing_db_user.org.name if existing_db_user.org else None, endpoint="/api/v1/signup", method="POST")
+                logger.error("Email already in use", user_email=user_email, user_status=existing_db_user.status, org_name=existing_db_user.org.name if existing_db_user.org else None, endpoint="/api/v1/signup", method="POST")
+                return Response(
+                    {"error": "Email already in use"},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                )
             except User.DoesNotExist:
-                existing_db_user = None
+                logger.debug("Email not found in database, continue signup", user_email=user_email, endpoint="/api/v1/signup", method="POST")
 
-            # 3. Check if organization exists in Adviser database using Django ORM
+            # Create user in Auth0 (if not already existing in Adviser DB)
+            logger.info("Creating Auth0 user", user_email=user_email, endpoint="/api/v1/signup", method="POST")
             try:
-                existing_db_org = Organization.objects.get(name=prefixed_org_name)
-                db_org_already_existed = True
-                logger.warning("Organization already exists in Adviser database, continuing signup process", org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
-            except Organization.DoesNotExist:
-                existing_db_org = None
+                auth0_user_id = self._create_auth0_user(user_name, user_email, user_password)
+                logger.debug("Auth0 user created", user_email=user_email, auth0_user_id=auth0_user_id, endpoint="/api/v1/signup", method="POST")
+            except Exception as e:
+                if "user already exists" in str(e).lower():
+                    logger.warning("Auth0 user already exists, fetching existing user ID", user_email=user_email, endpoint="/api/v1/signup", method="POST")
+                    try:
+                        auth0_user_id = self._get_auth0_user_id_by_email(user_email)
+                        logger.info("Found existing Auth0 user ID", user_email=user_email, auth0_user_id=auth0_user_id, endpoint="/api/v1/signup", method="POST")
+                    except Exception as fetch_error:
+                        logger.error("Failed to fetch existing Auth0 user ID", user_email=user_email, error=str(fetch_error), endpoint="/api/v1/signup", method="POST")
+                        # Fallback - this should be avoided
+                        auth0_user_id = f"auth0|{user_email}"
+                        logger.warning("Using fallback Auth0 ID", user_email=user_email, auth0_user_id=auth0_user_id, endpoint="/api/v1/signup", method="POST")
+                else:
+                    raise e
 
-            # 4. Create user in Auth0 (if not already existing in Adviser DB)
-            if not db_user_already_existed:
-                logger.info("Creating Auth0 user", user_email=user_email, endpoint="/api/v1/signup", method="POST")
-                try:
-                    auth0_user_id = self._create_auth0_user(user_name, user_email, user_password)
-                    logger.debug("Auth0 user created", user_email=user_email, auth0_user_id=auth0_user_id, endpoint="/api/v1/signup", method="POST")
-                except Exception as e:
-                    if "user already exists" in str(e).lower():
-                        logger.warning("Auth0 user already exists, fetching existing user ID", user_email=user_email, endpoint="/api/v1/signup", method="POST")
-                        try:
-                            auth0_user_id = self._get_auth0_user_id_by_email(user_email)
-                            logger.info("Found existing Auth0 user ID", user_email=user_email, auth0_user_id=auth0_user_id, endpoint="/api/v1/signup", method="POST")
-                        except Exception as fetch_error:
-                            logger.error("Failed to fetch existing Auth0 user ID", user_email=user_email, error=str(fetch_error), endpoint="/api/v1/signup", method="POST")
-                            # Fallback - this should be avoided
-                            auth0_user_id = f"auth0|{user_email}"
-                            logger.warning("Using fallback Auth0 ID", user_email=user_email, auth0_user_id=auth0_user_id, endpoint="/api/v1/signup", method="POST")
-                    else:
-                        raise e
-
-            # 5. Create Stripe customer (if not already existing)
-            if not stripe_already_existed:
+            # Create Stripe customer (if not already existing)
+            if not stripe_customer:
                 logger.info("Creating Stripe customer", user_email=user_email, endpoint="/api/v1/signup", method="POST")
                 try:
                     stripe_customer = self._create_stripe_customer(user_name, user_email, auth0_user_id)
@@ -142,7 +130,7 @@ class SignupView(APIView):
                     else:
                         raise e
 
-            # 6. Update Auth0 user with Stripe customer ID (if we have both)
+            # Update Auth0 user with Stripe customer ID (if we have both)
             if auth0_user_id and stripe_customer:
                 try:
                     self._update_auth0_user_metadata(auth0_user_id, stripe_customer.id)
@@ -298,115 +286,77 @@ class SignupView(APIView):
                             status=status.HTTP_500_INTERNAL_SERVER_ERROR
                         )
 
-            # 7. Create organization in Adviser database (if not already existing and user is new)
-            if not db_org_already_existed and not db_user_already_existed:
-                org_status = "ACTIVE"
-                envs = [aws_cust_acct, aws_cust_req_id, azure_cust_sub, azure_cust_application_id, azure_cust_client_secret, azure_cust_role_assignment_id, azure_cust_service_principal_id]
-                for env in envs:
-                    if env == "Dynamic":
-                        org_status = "PENDING"
-                        break
+            # Create organization in Adviser database (if not already existing and user is new)
+            org_status = "ACTIVE"
+            envs = [aws_cust_acct, aws_cust_req_id, azure_cust_sub, azure_cust_application_id, azure_cust_client_secret, azure_cust_role_assignment_id, azure_cust_service_principal_id]
+            for env in envs:
+                if env == "Dynamic":
+                    org_status = "PENDING"
+                    break
 
-                logger.debug("Creating organization", user_email=user_email, org_name=prefixed_org_name, org_status=org_status, endpoint="/api/v1/signup", method="POST")
+            logger.debug("Creating organization", user_email=user_email, org_name=prefixed_org_name, org_status=org_status, endpoint="/api/v1/signup", method="POST")
 
-                # Create organization using Django ORM
-                try:
-                    new_org = Organization.objects.create(
-                        name=prefixed_org_name,
-                        admin_email=user_email,
-                        stripe_customer_id=stripe_customer.id,
-                        aws_account_id=aws_account_id,
-                        aws_account_req_id=aws_account_req_id,
-                        azure_subscription_id=azure_subscription_id,
-                        azure_application_id=azure_application_id,
-                        azure_client_secret=azure_client_secret,
-                        azure_role_assignment_id=azure_role_assignment_id,
-                        azure_service_principal_id=azure_service_principal_id,
-                        azure_subscription_req_id=azure_subscription_req_id,
-                        status=org_status,
-                        bypass_payment_validation=False
-                    )
-                    logger.debug("Organization created in database", org_id=new_org.id, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
-                except Exception as e:
-                    if "duplicate" in str(e).lower() or "already exists" in str(e).lower():
-                        logger.warning("Organization already exists in Adviser database during creation, continuing signup process", org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
-                        db_org_already_existed = True
-                    else:
-                        raise e
+            # Create organization using Django ORM
+            new_org = None
+            try:
+                new_org = Organization.objects.create(
+                    name=prefixed_org_name,
+                    admin_email=user_email,
+                    stripe_customer_id=stripe_customer.id,
+                    aws_account_id=aws_account_id,
+                    aws_account_req_id=aws_account_req_id,
+                    azure_subscription_id=azure_subscription_id,
+                    azure_application_id=azure_application_id,
+                    azure_client_secret=azure_client_secret,
+                    azure_role_assignment_id=azure_role_assignment_id,
+                    azure_service_principal_id=azure_service_principal_id,
+                    azure_subscription_req_id=azure_subscription_req_id,
+                    status=org_status,
+                    bypass_payment_validation=False
+                )
+                logger.debug("Organization created", org_id=new_org.id, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
+            except Exception as e:
+                logger.error("Failed to create organization", error=e, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
+                return Response(
+                    {"error": "Failed to create organization"},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                )
 
-            # Get the organization ID (whether created or existing)
-            if db_user_already_existed:
-                # User was invited - use their existing organization
-                org = {"id": existing_db_user.org_id}
-                logger.info("Using existing organization for invited user", org_id=org['id'], user_email=user_email, endpoint="/api/v1/signup", method="POST")
-            else:
-                # New user - get organization by name using Django ORM
-                try:
-                    org_obj = Organization.objects.get(name=prefixed_org_name)
-                    org = {"id": org_obj.id}
-                except Organization.DoesNotExist:
-                    logger.error("Organization not found after creation", org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
-                    return Response(
-                        {"error": "Organization creation failed"},
-                        status=status.HTTP_500_INTERNAL_SERVER_ERROR
-                    )
+            # Create user in Adviser database (if not already existing)
+            # Check if email contains "integration" and "adviser.sh" for auto-activation
+            # Only allow auto-activation in non-production environments
+            user_status = "PENDING"
+            adviser_env = settings.ADVISER_ENV.lower()
+            adviser_phase = settings.ADVISER_PHASE.upper()
 
-            # 8. Create user in Adviser database (if not already existing)
-            if not db_user_already_existed:
-                # Check if email contains "integration" and "adviser.sh" for auto-activation
-                # Only allow auto-activation in non-production environments
-                user_status = "PENDING"
-                adviser_env = settings.ADVISER_ENV.lower()
-                adviser_phase = settings.ADVISER_PHASE.upper()
+            if (("integration" in user_email.lower() or "staging" in user_email.lower()) and "adviser.sh" in user_email.lower() and adviser_env == "stage" and adviser_phase == "BETA"):
+                user_status = "ACTIVE"
+                logger.info("Auto-activating integration user", user_email=user_email, adviser_env=adviser_env, adviser_phase=adviser_phase, endpoint="/api/v1/signup", method="POST")
+                logger.debug("User status set", user_email=user_email, user_status=user_status, endpoint="/api/v1/signup", method="POST")
+            elif ("integration" in user_email.lower() or "staging" in user_email.lower()) and "adviser.sh" in user_email.lower():
+                logger.warning("Integration email detected but not auto-activating due to environment", user_email=user_email, adviser_env=adviser_env, adviser_phase=adviser_phase, endpoint="/api/v1/signup", method="POST")
 
-                if (("integration" in user_email.lower() or "staging" in user_email.lower()) and "adviser.sh" in user_email.lower() and adviser_env == "stage" and adviser_phase == "BETA"):
-                    user_status = "ACTIVE"
-                    logger.info("Auto-activating integration user", user_email=user_email, adviser_env=adviser_env, adviser_phase=adviser_phase, endpoint="/api/v1/signup", method="POST")
-                    logger.debug("User status set", user_email=user_email, user_status=user_status, endpoint="/api/v1/signup", method="POST")
-                elif ("integration" in user_email.lower() or "staging" in user_email.lower()) and "adviser.sh" in user_email.lower():
-                    logger.warning("Integration email detected but not auto-activating due to environment", user_email=user_email, adviser_env=adviser_env, adviser_phase=adviser_phase, endpoint="/api/v1/signup", method="POST")
+            logger.debug("Creating user", user_email=user_email, user_status=user_status, endpoint="/api/v1/signup", method="POST")
 
-                logger.debug("User will be created with status", user_email=user_email, user_status=user_status, endpoint="/api/v1/signup", method="POST")
+            # Create user using Django ORM
+            try:
+                new_user = User.objects.create(
+                    id=auth0_user_id,
+                    email=user_email,
+                    name=user_name,
+                    org_id=new_org.id,
+                    roles='{}',
+                    status=user_status
+                )
+                logger.debug("User created", user_id=new_user.id, user_email=user_email, user_status=user_status, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
+            except Exception as e:
+                logger.error("Failed to create user", error=e, user_email=user_email, user_status=user_status, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST", exc_info=True)
+                return Response(
+                    {"error": "Failed to create user"},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                )
 
-                # Create user using Django ORM
-                try:
-                    new_user = User.objects.create(
-                        id=auth0_user_id,
-                        email=user_email,
-                        name=user_name,
-                        org_id=org["id"],
-                        roles='{}',
-                        status=user_status
-                    )
-                    logger.debug("User created in database", user_id=new_user.id, user_email=user_email, user_status=user_status, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
-                except Exception as e:
-                    if "duplicate" in str(e).lower() or "already exists" in str(e).lower():
-                        logger.warning("User already exists in Adviser database, continuing signup process", user_email=user_email, endpoint="/api/v1/signup", method="POST")
-                        db_user_already_existed = True
-                    else:
-                        raise e
-            else:
-                # Get existing user status for response
-                user_status = existing_db_user.status
-
-                # Check if existing user should be auto-activated for integration testing
-                adviser_env = settings.ADVISER_ENV.lower()
-                adviser_phase = settings.ADVISER_PHASE.upper()
-
-                if (user_status == "PENDING" and ("integration" in user_email.lower() or "staging" in user_email.lower()) and "adviser.sh" in user_email.lower() and
-                    adviser_env == "stage" and adviser_phase == "BETA"):
-                    logger.info("Auto-activating existing integration user", user_email=user_email, adviser_env=adviser_env, adviser_phase=adviser_phase, endpoint="/api/v1/signup", method="POST")
-
-                    # Update user status to ACTIVE (will be reverted if Auth0 verification fails)
-                    # Update user status using Django ORM
-                    try:
-                        User.objects.filter(email=user_email).update(status="ACTIVE")
-                        user_status = "ACTIVE"
-                        logger.info("Updated existing user status to ACTIVE", user_email=user_email, endpoint="/api/v1/signup", method="POST")
-                    except Exception as e:
-                        logger.warning("Failed to update user status, continuing signup process", user_email=user_email, error=str(e), endpoint="/api/v1/signup", method="POST")
-
-            # 9. Auto-verify email for integration test users
+            # Auto-verify email for integration test users
             adviser_env = settings.ADVISER_ENV.lower()
             adviser_phase = settings.ADVISER_PHASE.upper()
 
@@ -423,7 +373,7 @@ class SignupView(APIView):
                     else:
                         logger.error("Cannot auto-verify email - no Auth0 user ID available", user_email=user_email, endpoint="/api/v1/signup", method="POST")
                         # Revert user status to PENDING if Auth0 verification fails
-                        if db_user_already_existed and user_status == "ACTIVE":
+                        if user_status == "ACTIVE":
                             self._revert_user_status_to_pending(user_email)
                             user_status = "PENDING"
                 except Exception as e:
@@ -431,7 +381,7 @@ class SignupView(APIView):
                     logger.error("Full exception details", user_email=user_email, exception_class=e.__class__.__name__, error=str(e), endpoint="/api/v1/signup", method="POST")
 
                     # Revert user status to PENDING if Auth0 verification fails
-                    if db_user_already_existed and user_status == "ACTIVE":
+                    if user_status == "ACTIVE":
                         try:
                             self._revert_user_status_to_pending(user_email)
                             user_status = "PENDING"
@@ -441,14 +391,14 @@ class SignupView(APIView):
             else:
                 logger.info("Skipping email auto-verification - not a staging integration user", user_email=user_email, adviser_env=adviser_env, adviser_phase=adviser_phase, endpoint="/api/v1/signup", method="POST")
 
-            # 10. Assign beta-user role if in beta phase (only for new users in Adviser DB)
-            if settings.ADVISER_PHASE.upper() == "BETA" and not db_user_already_existed:
+            # Assign beta-user role if in beta phase (only for new users in Adviser DB)
+            if settings.ADVISER_PHASE.upper() == "BETA":
                 try:
                     self._assign_auth0_role(auth0_user_id, "Beta-User")
                 except Exception as e:
                     logger.warning("Failed to assign beta role, continuing signup process", user_email=user_email, error=str(e), endpoint="/api/v1/signup", method="POST")
 
-            # 10. Return appropriate response based on what was created vs existed
+            # Return appropriate response based on what was created vs existed
             user_data = {
                 "id": auth0_user_id,
                 "email": user_email,
@@ -462,18 +412,10 @@ class SignupView(APIView):
             }
 
             # Determine the appropriate response message
-            if db_user_already_existed and db_org_already_existed and stripe_already_existed:
-                message = "User already exists. Nothing done."
-                logger.info("Signup verified for existing user", user_email=user_email, endpoint="/api/v1/signup", method="POST")
-            elif db_user_already_existed:
-                message = "User signup was partially-complete. Continued and completed."
-                logger.info("Partial signup completed for user", user_email=user_email, endpoint="/api/v1/signup", method="POST")
-            else:
-                message = "User signup completed successfully."
-                logger.info("New user created successfully", user_email=user_email, endpoint="/api/v1/signup", method="POST")
+            logger.info("New user created successfully", user_email=user_email, endpoint="/api/v1/signup", method="POST")
 
             return Response({
-                "message": message,
+                "message": "User signup completed successfully.",
                 "user": user_data
             }, status=status.HTTP_200_OK)
 
