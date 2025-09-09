@@ -317,7 +317,10 @@ class SignupView(APIView):
                 logger.debug("Organization created", org_id=new_org.id, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
             except Exception as e:
                 logger.error("Failed to create organization", error=e, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
-                raise e
+                return Response(
+                    {"error": "Failed to create organization"},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                )
 
             # Create user in Adviser database (if not already existing)
             # Check if email contains "integration" and "adviser.sh" for auto-activation
@@ -347,8 +350,11 @@ class SignupView(APIView):
                 )
                 logger.debug("User created", user_id=new_user.id, user_email=user_email, user_status=user_status, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST")
             except Exception as e:
-                logger.error("Failed to create user", user_email=user_email, user_status=user_status, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST", exc_info=True)
-                raise e
+                logger.error("Failed to create user", error=e, user_email=user_email, user_status=user_status, org_name=prefixed_org_name, endpoint="/api/v1/signup", method="POST", exc_info=True)
+                return Response(
+                    {"error": "Failed to create user"},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR
+                )
 
             # Auto-verify email for integration test users
             adviser_env = settings.ADVISER_ENV.lower()
