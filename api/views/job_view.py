@@ -2,7 +2,6 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
-from django.http import Http404
 from django.utils.decorators import method_decorator
 from ..services import job_service
 from ..utils.logger import get_structured_logger

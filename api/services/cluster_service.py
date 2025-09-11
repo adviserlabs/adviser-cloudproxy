@@ -1,7 +1,5 @@
-import os
-from datetime import datetime
 from django.utils import timezone
-from ..models import User, Cluster, Organization
+from ..models import User, Cluster
 from ..utils.name_generator import generate_random_name
 from ..utils.status_constants import validate_cluster_status
 

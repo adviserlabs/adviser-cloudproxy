@@ -12,8 +12,8 @@ if [[ $runMode == "NIL" ]] ; then
 fi
 
 # Activate virtual environment if it exists
-if [ -d "venv" ]; then
-	source venv/bin/activate
+if [ -d ".venv" ]; then
+	source .venv/bin/activate
 	echo "Virtual environment activated."
 fi
 
@@ -38,7 +38,7 @@ if [[ $runMode == "dev" ]] ; then
 	# shut down previous server
 	ps axww | grep "manage.py runserver" | grep -v grep | awk '{print "kill "$1}' | sh
 
-	( . ./venv/bin/activate && python manage.py runserver 0.0.0.0:8000 > ../acp.log 2>&1 & disown %1 )
+	( source .venv/bin/activate && uv run --no-dev --locked manage.py runserver 0.0.0.0:8000 > ../acp.log 2>&1 & disown %1 )
 	sleep 1 ; echo '' ; echo 'DEV MODE!!! after restart -----' ; ps fux
 else
 	echo "Starting ACP API in production mode..."

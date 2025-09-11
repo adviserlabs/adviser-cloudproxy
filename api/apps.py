@@ -8,7 +8,6 @@ class ApiConfig(AppConfig):
         _ = process_pool.executor  # Initialize the global pool
 
         # Import authentication schema to register it
-        import api.authentication_schema
 
         # Authenticate Azure CLI at startup for Skypilot API server
         from .utils.startup import ensure_azure_authentication

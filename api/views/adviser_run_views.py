@@ -5,19 +5,16 @@ from api.serializers import AdviserRunSerializer
 from api.utils.logger import get_structured_logger, filter_subprocess_output_regex, inspect_adviser_runner_messages
 from rest_framework import status
 from django.http import StreamingHttpResponse
-from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiExample
+from drf_spectacular.utils import extend_schema, OpenApiExample
 from drf_spectacular.types import OpenApiTypes
 from threading import Thread
 import os
-import requests
 import subprocess
 from ..utils.constants import WORK_DIR_UPLOADS_DIR
 from ..utils.file_utils import unzip_and_rename, copy_adviser_runner_binary, wrap_command_with_adviser_runner
 from django.core.files.storage import default_storage
 from django.core.files.base import ContentFile
-from private_skypilot.sky import Storage, StoreType, StorageMode
 import hashlib
-import base64
 from ..services import aws_service, azure_service, cluster_service, job_service
 from ..utils import get_user_id_from_request
 from django.conf import settings

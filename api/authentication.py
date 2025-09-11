@@ -1,4 +1,3 @@
-import json
 import requests
 from jose import jwt
 from django.conf import settings

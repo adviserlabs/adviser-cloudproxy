@@ -141,10 +141,6 @@ def ensure_azure_authentication():
                            service="azure")
 
                 if sub_result.returncode == 0:
-                    # Verify final status
-                    verify_cmd = ['az', 'account', 'show']
-                    verify_result = subprocess.run(verify_cmd, capture_output=True, text=True, timeout=10)
-
                     logger.debug("Azure CLI authenticated successfully at startup",
                                subscription_id=subscription_id,
                                operation="azure_startup_auth",
@@ -162,10 +158,14 @@ def ensure_azure_authentication():
                            service="azure")
         else:
             missing = []
-            if not tenant_id: missing.append('AZURE_TENANT_ID')
-            if not client_id: missing.append('AZURE_CLIENT_ID')
-            if not client_secret: missing.append('AZURE_CLIENT_SECRET')
-            if not subscription_id: missing.append('AZURE_SUBSCRIPTION_ID')
+            if not tenant_id:
+                missing.append('AZURE_TENANT_ID')
+            if not client_id:
+                missing.append('AZURE_CLIENT_ID')
+            if not client_secret:
+                missing.append('AZURE_CLIENT_SECRET')
+            if not subscription_id:
+                missing.append('AZURE_SUBSCRIPTION_ID')
 
             logger.warning("Missing Azure credentials at startup - Azure will be disabled",
                          missing_credentials=missing,

@@ -1,6 +1,5 @@
 import os
-from django.db import connection
-from ..models import User, Organization
+from ..models import User
 
 class AzureService:
     def __init__(self):

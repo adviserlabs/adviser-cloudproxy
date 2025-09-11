@@ -1,17 +1,13 @@
-import json
 import requests
 from django.conf import settings
-from django.utils.decorators import method_decorator
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework import status
-from rest_framework.exceptions import ValidationError, AuthenticationFailed, NotFound
-from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse, OpenApiExample, inline_serializer
+from drf_spectacular.utils import extend_schema, OpenApiResponse
 from rest_framework import serializers
 from ..utils.logger import get_structured_logger
 from ..utils.common_utils import strip_organization_prefix
-from ..middlewares.check_activated_user import check_activated_user
 
 logger = get_structured_logger()
 

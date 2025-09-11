@@ -1,22 +1,20 @@
 import sys
 import os
 import time
+import django
+from django.conf import settings
+from private_skypilot.sky import Task, AWS, Azure, Resources, launch
+from private_skypilot.sky.core import status
+from api.utils.logger import get_structured_logger
 
 # Add the grandparent dir to sys.path
 grandparent_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(grandparent_dir)
 
-from private_skypilot.sky import Task, AWS, Azure, Resources, launch
-from private_skypilot.sky.core import status
-from private_skypilot.sky.utils.status_lib import ClusterStatus
-from api.utils.logger import get_structured_logger
-
 # Initialize structured logger
 logger = get_structured_logger()
 
 # Import Django settings to check DEBUG mode
-import django
-from django.conf import settings
 if not settings.configured:
     os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'adviser_cloud_proxy.settings')
     django.setup()
@@ -127,17 +125,17 @@ def wait_for_cluster_up(cluster_name, timeout_minutes=60):
                     pass
                 elif status_value == 'STOPPED':
                     print(f" - Cluster '{cluster_name}' failed during creation and is now STOPPED.", flush=True)
-                    print(f" - This usually indicates a setup failure or resource allocation issue.", flush=True)
+                    print(" - This usually indicates a setup failure or resource allocation issue.", flush=True)
                     return False
                 else:
                     print(f" - Cluster '{cluster_name}' has unexpected status: {status_value}", flush=True)
-                    print(f" - This is unusual - cluster should be INIT, UP, or STOPPED during creation.", flush=True)
+                    print(" - This is unusual - cluster should be INIT, UP, or STOPPED during creation.", flush=True)
                     return False
             else:
                 # No cluster found in status - check if it disappeared after being seen
                 if cluster_seen_before:
                     print(f" - Failure of Cluster '{cluster_name}': gone from cluster list after initialization.", flush=True)
-                    print(f" - Check Adviser API server logs for ResourcesUnavailableError or other failures.", flush=True)
+                    print(" - Check Adviser API server logs for ResourcesUnavailableError or other failures.", flush=True)
                     return False
                 else:
                     print(f" - No status information yet for cluster '{cluster_name}'", flush=True)
@@ -232,7 +230,7 @@ launch_start_time = time.time()
 launch(task, cluster_name=cluster_name)
 launch_end_time = time.time()
 
-print(f"Launch command completed. Checking cluster status...", flush=True)
+print("Launch command completed. Checking cluster status...", flush=True)
 
 if DEBUG_ENABLED:
     launch_duration = launch_end_time - launch_start_time

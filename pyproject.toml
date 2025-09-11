@@ -1,0 +1,40 @@
+[project]
+name = "adviser-cloudproxy"
+version = "0.1.0"
+description = "Adviser Cloud Proxy"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "azure-common>=1.1.28",
+    "azure-identity>=1.24.0",
+    "azure-mgmt-authorization>=4.0.0",
+    "azure-mgmt-billing>=7.0.0",
+    "azure-mgmt-resource>=24.0.0",
+    "azure-mgmt-subscription>=3.1.1",
+    "boto3>=1.40.28",
+    "django>=5.2.6",
+    "django-cors-headers>=4.8.0",
+    "djangorestframework>=3.16.1",
+    "djangorestframework-jwt>=1.11.0",
+    "drf-spectacular>=0.28.0",
+    "gevent>=25.8.2",
+    "gunicorn>=23.0.0",
+    "loguru>=0.7.3",
+    "msrestazure>=0.6.4.post1",
+    "mysql-connector-python>=9.4.0",
+    "pyjwt>=1.7.1",
+    "pymysql>=1.1.2",
+    "python-dotenv>=1.1.1",
+    "python-jose>=3.5.0",
+    "requests>=2.32.5",
+    "stripe>=12.5.1",
+    "uuid>=1.30",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.13.0",
+]
+
+[tool.ruff]
+exclude = ["private_skypilot"]

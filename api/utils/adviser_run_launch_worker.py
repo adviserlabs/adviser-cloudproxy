@@ -1,27 +1,24 @@
-import sys
+import django
 import os
-import logging
+import sys
+from api.utils.logger import get_structured_logger
+from api.utils.store_utils import add_store_with_retries
+from django.conf import settings
+from private_skypilot.sky import Task, AWS, Azure, Resources, Storage, StorageMode, StoreType
+from private_skypilot.sky.core import tail_logs
+from private_skypilot.sky.execution import launch
 
 # Add the grandparent dir to sys.path
 grandparent_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(grandparent_dir)
 
-from private_skypilot.sky import Task, AWS, Azure, Resources, Storage, StorageMode, StoreType
-from private_skypilot.sky.execution import launch
-from private_skypilot.sky.core import tail_logs
-from api.utils.store_utils import add_store_with_retries
-import requests
-
 # Use Django's logging configuration
-import django
-from django.conf import settings
 django.setup()
 
 # Import Django services after django.setup()
 from api.services import job_service
 
 # Use structured logger instead of standard logging
-from api.utils.logger import get_structured_logger
 logger = get_structured_logger()
 
 # Debug: Log all Azure-related environment variables
@@ -203,12 +200,12 @@ else:
     # due to SkyPilot's write-back delays (1s) and cache polling intervals (10s)
     if bucket_name != "":
         actual_mount = mount if mount != "" else "output"
-        print(f"INFO: Job completed, allowing 15 seconds for storage sync to complete...")
+        print("INFO: Job completed, allowing 15 seconds for storage sync to complete...")
         print(f"INFO: Cloud Bucket Name: {bucket_name}")
 
         import time
         time.sleep(15)
-        print(f"INFO: Storage sync wait period completed")
+        print("INFO: Storage sync wait period completed")
 
     # Use tail_logs exit code as primary indicator since SkyPilot messaging is inconsistent
     if tail_logs_exit_code == 0:

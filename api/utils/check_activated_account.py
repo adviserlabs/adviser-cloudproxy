@@ -1,11 +1,9 @@
 import boto3
-import logging
 import traceback
 from botocore.exceptions import ClientError
 from django.http import JsonResponse
 from functools import wraps
 
-from .aws_utils import aws_account_manager
 from .azure_utils import azure_subscription_manager
 from .logger import get_structured_logger
 from ..models import User, Organization
@@ -78,13 +76,6 @@ def check_activated_account(view_func):
             user_obj = User.objects.select_related('org').get(id=user_id)
 
             logger.debug("Found user in organization", operation="account_activation", service="auth", user_id=user_obj.id, org_id=user_obj.org.id)
-
-            user = {
-                "id": user_obj.id,
-                "name": user_obj.name,
-                "org_id": user_obj.org.id,
-                "aws_user_id": user_obj.aws_user_id
-            }
 
             logger.debug("Found organization", operation="account_activation", service="auth", org_name=user_obj.org.name, org_status=user_obj.org.status)
 
