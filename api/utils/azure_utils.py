@@ -1,4 +1,5 @@
 import os
+import secrets
 import time
 import uuid
 import requests
@@ -7,6 +8,7 @@ from azure.mgmt.subscription import SubscriptionClient
 from azure.mgmt.resource import ResourceManagementClient
 from azure.mgmt.billing import BillingManagementClient
 from azure.mgmt.authorization import AuthorizationManagementClient
+from django.conf import settings
 from ..utils.logger import get_structured_logger
 
 logger = get_structured_logger()
@@ -346,6 +348,7 @@ class AzureSubscriptionManager:
 
             # Get service principal object ID and app ID
             object_id = create_sp_data["id"]
+            app_id = create_app_data["appId"]
 
             # Role IDs for Owner and Storage Contributor
             owner_role_id = "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"

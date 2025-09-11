@@ -38,8 +38,8 @@ This prevents accidental auto-activation in production environments.
 ### Quick Start
 
 ```bash
-# Start the service first (ensure ADVISER_ENV=stage and ADVISER_PHASE=BETA on server)
-uv run manage.py runserver
+# Start the service first (ensure ADVISER_ENV=stage and PHASE=BETA on server)
+python manage.py runserver
 
 # Run all integration tests (in another terminal)
 ./run_integration_tests.sh
@@ -101,11 +101,11 @@ def test_04_your_new_test(self):
 ```python
 def main():
     suite = IntegrationTestSuite()
-
+    
     def your_custom_test(self):
         response = self.client._make_request('GET', '/api/custom/')
         self.assertResponseSuccess(response, 200)
-
+    
     suite.add_test('your_test_name', your_custom_test)
     suite.run_tests()
 ```

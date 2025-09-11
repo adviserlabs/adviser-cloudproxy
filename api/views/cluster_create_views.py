@@ -7,17 +7,21 @@ from django.http import StreamingHttpResponse
 from django.conf import settings
 from ..serializers import ClusterCreateSerializer
 from ..utils.logger import get_structured_logger, filter_subprocess_output_regex
+from ..utils.pool_runner import run_with_env_to_file_cluster_create
 from ..utils.file_utils import unzip_and_rename
+from .. import process_pool
+import uuid
 import os
 from django.core.files.storage import default_storage
 from django.core.files.base import ContentFile
 from ..utils.constants import WORK_DIR_UPLOADS_DIR
 import subprocess
 from threading import Thread
+import requests
 from ..services import aws_service, azure_service, cluster_service
 from ..utils import get_user_id_from_request
 
-from drf_spectacular.utils import extend_schema, OpenApiExample
+from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiExample
 from drf_spectacular.types import OpenApiTypes
 
 class ClusterCreateView(APIView):

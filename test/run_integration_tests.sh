@@ -26,7 +26,7 @@ else
     echo "❌ Service is not available at $URL"
     echo ""
     echo "Please ensure the service is running with:"
-    echo "  uv run manage.py runserver"
+    echo "  python manage.py runserver"
     echo "or"
     echo "  ./start_server.sh"
     exit 1

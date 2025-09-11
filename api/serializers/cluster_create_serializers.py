@@ -1,6 +1,6 @@
 from rest_framework import serializers
-from drf_spectacular.utils import extend_schema_serializer
-from ..utils.constants import AWS_REGIONS, AZURE_REGIONS
+from drf_spectacular.utils import extend_schema_field, extend_schema_serializer
+from ..utils.constants import AWS_REGIONS, AZURE_REGIONS, AWS_INSTANCE_TYPES, AZURE_INSTANCE_TYPES
 
 @extend_schema_serializer(
     component_name="ClusterCreateSerializer"

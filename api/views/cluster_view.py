@@ -1,7 +1,8 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated, IsAdminUser
+from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
 from rest_framework import status
+from django.http import Http404
 from ..services import cluster_service
 from ..serializers import (
     ClusterCreateRequestSerializer, ClusterCreateResponseSerializer,
@@ -9,6 +10,7 @@ from ..serializers import (
     ClusterSerializer
 )
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse
+from typing import List
 from ..utils import get_user_id_from_request
 from ..middlewares.check_payment_info import check_payment_info
 from ..middlewares.check_activated_user import check_activated_user

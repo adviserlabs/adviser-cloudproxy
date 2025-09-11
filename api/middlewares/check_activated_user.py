@@ -1,5 +1,8 @@
 # middleware/check_activated_user.py
 
+import logging
+import os
+import requests
 from functools import wraps
 from django.http import JsonResponse
 

@@ -80,7 +80,7 @@ def add_store_with_retries(storage, storage_type, region=None):
 
                                     # Monkey patch the assign_storage_account_iam_role function to skip role assignment
                                     # since service principals should already have the necessary permissions
-                                    # original_assign_role = sky_azure.assign_storage_account_iam_role
+                                    original_assign_role = sky_azure.assign_storage_account_iam_role
 
                                     def patched_assign_role(*args, **kwargs):
                                         logger.info("Skipping storage account IAM role assignment for service principal authentication", operation="azure_role_assignment", service="azure")

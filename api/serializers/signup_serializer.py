@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from django.core.validators import EmailValidator
+from django.core.validators import EmailValidator, RegexValidator
 import re
 
 class PasswordValidator:

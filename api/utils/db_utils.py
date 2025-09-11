@@ -1,5 +1,8 @@
+import os
 import time
 import random
+from django.conf import settings
+from django.db import connection
 from ..utils.logger import get_structured_logger
 
 logger = get_structured_logger()

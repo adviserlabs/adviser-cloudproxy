@@ -1,6 +1,7 @@
 import os
 import boto3
-from ..models import User
+import traceback
+from ..models import User, Organization
 from ..utils.logger import get_structured_logger
 
 logger = get_structured_logger()

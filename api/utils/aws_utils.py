@@ -1,5 +1,8 @@
+import os
+import secrets
 import boto3
 from botocore.exceptions import ClientError
+from django.conf import settings
 from ..utils.logger import get_structured_logger
 
 logger = get_structured_logger()

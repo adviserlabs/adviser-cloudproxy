@@ -1,5 +1,6 @@
 # middleware/check_payment_info.py
 
+import logging
 import os
 
 from api.utils.logger import get_structured_logger

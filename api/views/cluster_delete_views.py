@@ -4,9 +4,12 @@ from rest_framework import status
 from django.http import StreamingHttpResponse
 from ..serializers import ClusterDeleteSerializer
 from ..utils.logger import get_structured_logger, filter_subprocess_output_regex
+from ..utils.pool_runner import run_with_env_cluster_delete
+from .. import process_pool
 import os
 import subprocess
 from threading import Thread
+import requests
 from ..services import aws_service, azure_service, cluster_service
 from ..utils import get_user_id_from_request
 

@@ -23,15 +23,20 @@ git submodule set-branch -b releases/0.9.3 private_skypilot
 git submodule sync
 git submodule update --init --remote private_skypilot
 
-# Set up Django
-uv venv
-source .venv/bin/activate
 
-# Set up SkyPilot - MAKE SURE IN THE VENV if you came here from the future!
+# Set up Django
+python -m venv venv  # First time only
+source venv/bin/activate
+pip install -r requirements.txt
+
+# Set up skypilot - MAKE SURE IN THE VENV if you came here from the future!
 (
     cd private_skypilot/
-    uv pip install --prerelease allow azure-cli
-    uv pip install -e ".[aws,azure]"
+    # the following has been replaced by above
+    # git pull --tags      #get all the tags, not needed at first, but will be needed later on
+    # git checkout v0.9.3  #TODO, update this if we update to a later version of skypilot
+    pip install -e ".[aws]"
+    pip install -e ".[azure]"
 )
 
 # Build the Adviser Runner
@@ -39,25 +44,25 @@ source .venv/bin/activate
 ```
 
 Be sure whenever you start the server, that you've activated the Virtual Env in the
-.venv directory!
+venv directory!
 
 ### Migrations
 
 For first time running migrations
 
-1. Run `uv run manage.py makemigrations api`
-1. Run `uv run manage.py migrate`
+1. Run `python manage.py makemigrations api`
+1. Run `python manage.py migrate`
 1. If above didn't work and migrations folder only contains an initial migration, delete migrations folder and rerun the commands.
 
 For future migrations after modifying `api/models.py`:
 
-1. Run `uv run manage.py makemigrations api --name descriptive_migration_name`
-1. Run `uv run manage.py migrate`
+1. Run `python manage.py makemigrations api --name descriptive_migration_name`
+1. Run `python manage.py migrate`
 
 ### Run server Development
 
 ```bash
-uv run manage.py runserver   #DEVELOPMENT!
+python manage.py runserver   #DEVELOPMENT!
 ```
 
 ### Run server Production
@@ -128,3 +133,4 @@ The API documentation is available at the following endpoints:
 The documentation provides details about all available endpoints,
 request/response formats, and allows for testing the API directly from the
 browser.
+

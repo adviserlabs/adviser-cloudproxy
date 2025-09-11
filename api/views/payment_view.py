@@ -1,11 +1,14 @@
 import stripe
+import json
+from django.conf import settings
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from rest_framework import status
-from drf_spectacular.utils import extend_schema, OpenApiResponse
+from rest_framework import status, serializers
+from rest_framework.exceptions import ValidationError, NotFound, PermissionDenied
+from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse
 from ..utils.logger import get_structured_logger
-from ..models import User
+from ..models import User, Organization
 from ..utils.stripe_utils import StripeService
 from ..serializers.payment_serializer import (
     PaymentMethodRequestSerializer,
@@ -107,8 +110,6 @@ class OrganizationPaymentMethodView(APIView):
         # Get the user ID from the authenticated request
         user_id = request.user.id
 
-        stripe_customer_id = None
-
         try:
             # Get user's organization using Django ORM
             try:
@@ -177,7 +178,8 @@ class OrganizationPaymentMethodView(APIView):
                 "Card error during payment method creation",
                 error=str(e),
                 user_id=user_id,
-                stripe_customer_id=stripe_customer_id
+                org_id=user_data["org_id"] if 'user_data' in locals() else None,
+                stripe_customer_id=stripe_customer_id if 'stripe_customer_id' in locals() else None
             )
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
         except stripe.error.StripeError as e:
@@ -186,7 +188,8 @@ class OrganizationPaymentMethodView(APIView):
                 "Stripe API error during payment method creation",
                 error=str(e),
                 user_id=user_id,
-                stripe_customer_id=stripe_customer_id
+                org_id=user_data["org_id"] if 'user_data' in locals() else None,
+                stripe_customer_id=stripe_customer_id if 'stripe_customer_id' in locals() else None
             )
             return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         except Exception as e:
@@ -194,6 +197,7 @@ class OrganizationPaymentMethodView(APIView):
                 "Error creating payment method",
                 error=str(e),
                 user_id=user_id,
-                stripe_customer_id=stripe_customer_id
+                org_id=user_data["org_id"] if 'user_data' in locals() else None,
+                stripe_customer_id=stripe_customer_id if 'stripe_customer_id' in locals() else None
             )
             return Response({"error": "Internal Server Error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
