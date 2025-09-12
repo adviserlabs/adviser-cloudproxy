@@ -14,29 +14,27 @@ the directory where you check out the code.
 ### Installation Steps
 
 ```bash
-# sudo dnf -y install git python rsync go make # may be needed first
+# may be needed first
+# sudo dnf -y install git rsync go make
+# curl -LsSf https://astral.sh/uv/install.sh | sh
+
 git clone --recurse-submodules git@github.com:adviserlabs/adviser-cloudproxy.git
 cd adviser-cloudproxy
 
-# this gets us on a special Adviser-specific 0.9.3 branch with fixes
-git submodule set-branch -b releases/0.9.3 private_skypilot
+# this gets us on a special Adviser-specific 0.10.3 branch with fixes
+git submodule set-branch -b releases/0.10.3 private_skypilot
 git submodule sync
 git submodule update --init --remote private_skypilot
 
-
 # Set up Django
-python -m venv venv  # First time only
-source venv/bin/activate
-pip install -r requirements.txt
+uv venv
+source .venv/bin/activate
 
-# Set up skypilot - MAKE SURE IN THE VENV if you came here from the future!
+# Set up SkyPilot - MAKE SURE IN THE VENV if you came here from the future!
 (
     cd private_skypilot/
-    # the following has been replaced by above
-    # git pull --tags      #get all the tags, not needed at first, but will be needed later on
-    # git checkout v0.9.3  #TODO, update this if we update to a later version of skypilot
-    pip install -e ".[aws]"
-    pip install -e ".[azure]"
+    uv pip install --prerelease allow azure-cli
+    uv pip install -e ".[aws,azure]"
 )
 
 # Build the Adviser Runner
@@ -44,25 +42,25 @@ pip install -r requirements.txt
 ```
 
 Be sure whenever you start the server, that you've activated the Virtual Env in the
-venv directory!
+.venv directory!
 
 ### Migrations
 
 For first time running migrations
 
-1. Run `python manage.py makemigrations api`
-1. Run `python manage.py migrate`
+1. Run `uv run manage.py makemigrations api`
+1. Run `uv run manage.py migrate`
 1. If above didn't work and migrations folder only contains an initial migration, delete migrations folder and rerun the commands.
 
 For future migrations after modifying `api/models.py`:
 
-1. Run `python manage.py makemigrations api --name descriptive_migration_name`
-1. Run `python manage.py migrate`
+1. Run `uv run manage.py makemigrations api --name descriptive_migration_name`
+1. Run `uv run manage.py migrate`
 
 ### Run server Development
 
 ```bash
-python manage.py runserver   #DEVELOPMENT!
+uv run manage.py runserver   #DEVELOPMENT!
 ```
 
 ### Run server Production
@@ -133,4 +131,3 @@ The API documentation is available at the following endpoints:
 The documentation provides details about all available endpoints,
 request/response formats, and allows for testing the API directly from the
 browser.
-
