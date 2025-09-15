@@ -216,4 +216,42 @@ class JobService:
         except Exception as e:
             raise Exception(f"Error retrieving job: {str(e)}")
 
+    def kill_jobs_for_cluster(self, cluster_id):
+        """Kill all jobs associated with a cluster by setting their status to KILLED"""
+        try:
+            # Find all jobs that are not already completed (SUCCESS, FAIL, or KILLED) for this cluster
+            jobs = Job.objects.filter(
+                cluster_id=cluster_id
+            ).exclude(
+                status__in=['SUCCESS', 'FAIL', 'KILLED']
+            )
+
+            updated_count = 0
+            for job in jobs:
+                job.status = 'KILLED'
+                job.completed_at = timezone.now()
+                job.save()
+                updated_count += 1
+                logger.debug("Killed job due to cluster deletion", extra={
+                    "job_id": job.id,
+                    "cluster_id": cluster_id,
+                    "operation": "cluster_deletion_job_kill"
+                })
+
+            logger.info("Jobs killed due to cluster deletion", extra={
+                "cluster_id": cluster_id,
+                "jobs_killed": updated_count,
+                "operation": "cluster_deletion_job_kill_complete"
+            })
+
+            return updated_count
+
+        except Exception as e:
+            logger.error("Error killing jobs for cluster", extra={
+                "cluster_id": cluster_id,
+                "error": str(e),
+                "operation": "cluster_deletion_job_kill_error"
+            })
+            raise Exception(f"Error killing jobs for cluster: {str(e)}")
+
 job_service = JobService()

@@ -15,9 +15,10 @@ class JobStatus:
     IDLE = 'IDLE'
     SUCCESS = 'SUCCESS'
     FAIL = 'FAIL'
+    KILLED = 'KILLED'
 
     # List of all valid statuses
-    ALL = [PENDING, TRANSFER, DEPLOYED, STARTED, RUNNING, IDLE, SUCCESS, FAIL]
+    ALL = [PENDING, TRANSFER, DEPLOYED, STARTED, RUNNING, IDLE, SUCCESS, FAIL, KILLED]
 
 # Valid Cluster Status Values (all caps)
 class ClusterStatus:
@@ -59,6 +60,8 @@ def validate_job_status(status):
         'FAILED': JobStatus.FAIL,
         'ERROR': JobStatus.FAIL,
         'FAILURE': JobStatus.FAIL,
+        # Killed mappings
+        'KILLED': JobStatus.KILLED,
         # Direct mappings
         'PENDING': JobStatus.PENDING,
         'TRANSFER': JobStatus.TRANSFER,

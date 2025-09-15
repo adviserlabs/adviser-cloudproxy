@@ -10,7 +10,7 @@ import os
 import subprocess
 from threading import Thread
 import requests
-from ..services import aws_service, azure_service, cluster_service
+from ..services import aws_service, azure_service, cluster_service, job_service
 from ..utils import get_user_id_from_request
 
 from drf_spectacular.utils import extend_schema, OpenApiParameter
@@ -76,6 +76,13 @@ class ClusterDeleteView(APIView):
             def on_process_complete():
                 # This function will be called after the process completes
                 logger.info("Cluster deletion process completed", cluster_id=cluster_id, cluster_name=cluster_info['name'], user_id=user_id, endpoint="/api/v1/clusters/{cluster_id}", method="DELETE")
+
+                # Kill all jobs associated with this cluster
+                try:
+                    killed_jobs_count = job_service.kill_jobs_for_cluster(cluster_id)
+                    logger.info("Jobs killed for deleted cluster", cluster_id=cluster_id, jobs_killed=killed_jobs_count, user_id=user_id, endpoint="/api/v1/clusters/{cluster_id}", method="DELETE")
+                except Exception as e:
+                    logger.error("Failed to kill jobs for deleted cluster", cluster_id=cluster_id, user_id=user_id, error=str(e), endpoint="/api/v1/clusters/{cluster_id}", method="DELETE")
 
                 # Update the cluster status to 'DELETED' in local database
                 try:
