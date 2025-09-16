@@ -1,26 +1,20 @@
-import json
 import os
-import re
-import stripe
 import requests
-import secrets
-import string
+import stripe
+
 from django.conf import settings
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
-from rest_framework import status, serializers
-from rest_framework.exceptions import ValidationError
+from rest_framework import status
 from drf_spectacular.utils import extend_schema, OpenApiResponse
 from ..utils.logger import get_structured_logger
 from ..models import User, Organization
 from ..utils.common_utils import strip_organization_prefix
 from ..utils.aws_utils import aws_account_manager
 from ..utils.azure_utils import azure_subscription_manager
-from ..serializers.signup_serializer import (
-    SignupRequestSerializer,
-    SignupResponseSerializer
-)
+from ..serializers.signup_serializer import SignupRequestSerializer, SignupResponseSerializer
+
 
 logger = get_structured_logger()
 
@@ -42,7 +36,7 @@ class SignupView(APIView):
         """Handle the user signup request."""
         serializer = SignupRequestSerializer(data=request.data)
         if not serializer.is_valid():
-            return Response({"error": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         user_name = serializer.validated_data.get('name')
         user_email = serializer.validated_data.get('email')

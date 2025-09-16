@@ -1,19 +1,18 @@
-import json
 import requests
 import secrets
+
 from django.conf import settings
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from rest_framework import status, serializers
-from rest_framework.exceptions import ValidationError, NotFound, PermissionDenied
-from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse
+from rest_framework import status
+from drf_spectacular.utils import extend_schema, OpenApiResponse
 from django.utils.decorators import method_decorator
-
 from api.middlewares.check_activated_user import check_activated_user
 from ..utils.logger import get_structured_logger
-from ..models import User, Organization
+from ..models import User
 from ..serializers.invite_serializer import InviteRequestSerializer, InviteResponseSerializer
+
 
 logger = get_structured_logger()
 
@@ -36,7 +35,7 @@ class InviteView(APIView):
         """Handle the invite user request."""
         serializer = InviteRequestSerializer(data=request.data)
         if not serializer.is_valid():
-            return Response({"error": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         name = serializer.validated_data.get('name')
         email = serializer.validated_data.get('email')

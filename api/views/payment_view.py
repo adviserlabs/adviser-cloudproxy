@@ -1,22 +1,17 @@
 import stripe
-import json
-from django.conf import settings
+
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from rest_framework import status, serializers
-from rest_framework.exceptions import ValidationError, NotFound, PermissionDenied
-from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse
+from rest_framework import status
+from drf_spectacular.utils import extend_schema, OpenApiResponse
 from ..utils.logger import get_structured_logger
-from ..models import User, Organization
+from ..models import User
 from ..utils.stripe_utils import StripeService
-from ..serializers.payment_serializer import (
-    PaymentMethodRequestSerializer,
-    PaymentMethodResponseSerializer,
-    PaymentMethodListSerializer
-)
+from ..serializers.payment_serializer import PaymentMethodRequestSerializer, PaymentMethodResponseSerializer, PaymentMethodListSerializer
 from ..middlewares.check_activated_user import check_activated_user
 from django.utils.decorators import method_decorator
+
 
 logger = get_structured_logger()
 
@@ -98,7 +93,7 @@ class OrganizationPaymentMethodView(APIView):
         """Create a new payment method for the current organization."""
         serializer = PaymentMethodRequestSerializer(data=request.data)
         if not serializer.is_valid():
-            return Response({"error": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         card_number = serializer.validated_data.get('card_number')
         exp_month = serializer.validated_data.get('exp_month')
