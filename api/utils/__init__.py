@@ -1,9 +1,11 @@
+from ..models import User
+from .logger import get_structured_logger
+
 def get_user_id_from_request(request):
     """
     Helper function to get the user ID from the request.
     Handles both original string token and new token object with payload.
     """
-    from .logger import get_structured_logger
     logger = get_structured_logger()
 
     # Enhanced debugging for auth issues
@@ -34,4 +36,19 @@ def get_user_id_from_request(request):
     except Exception as e:
         logger.error("Error in get_user_id_from_request", operation="user_id_extraction", service="auth", error=str(e))
         # Return None so the calling code can handle the error
+        return None
+
+def get_org_id_from_request(request):
+    logger = get_structured_logger()
+
+    user_id = get_user_id_from_request(request)
+
+    if not user_id:
+        return None
+
+    try:
+        user = User.objects.select_related('org').get(id=user_id)
+        return user.org.id
+    except User.DoesNotExist as e:
+        logger.error("Error in get_org_id_from_request", operation="org_id_extraction", service="auth", error=str(e))
         return None

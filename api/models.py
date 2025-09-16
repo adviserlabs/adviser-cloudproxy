@@ -110,3 +110,15 @@ class User(models.Model):
     class Meta:
         managed = True
         db_table = 'user'
+
+
+class Store(models.Model):
+    name = models.CharField(primary_key=True, max_length=255)
+    url = models.URLField(max_length=2048)
+    org_id = models.IntegerField()
+
+    class Meta:
+        managed = True
+        db_table = 'store'
+        unique_together = ['name', 'org_id']
+        ordering = ['name']

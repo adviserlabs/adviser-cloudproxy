@@ -18,6 +18,7 @@ from .views.invite_view import InviteView
 from .views.payment_view import OrganizationPaymentMethodView
 from .views.job_view import UserJobsView, UserJobDetailView
 from .views.signup_view import SignupView
+from .views.store_view import StoreView
 from .utils.check_activated_account import check_activated_account
 
 urlpatterns = [
@@ -68,4 +69,7 @@ urlpatterns = [
 
     # Signup endpoint
     path('v1/signup/', SignupView.as_view()),
+
+    # Store endpoint
+    path('v1/store/', check_activated_account(StoreView.as_view())),
 ]
