@@ -77,19 +77,41 @@ class ClusterDeleteView(APIView):
                 # This function will be called after the process completes
                 logger.info("Cluster deletion process completed", cluster_id=cluster_id, cluster_name=cluster_info['name'], user_id=user_id, endpoint="/api/v1/clusters/{cluster_id}", method="DELETE")
 
-                # Kill all jobs associated with this cluster
+                # Use atomic transaction to ensure consistent state during cluster cleanup
+                from django.db import transaction
                 try:
-                    killed_jobs_count = job_service.kill_jobs_for_cluster(cluster_id)
-                    logger.info("Jobs killed for deleted cluster", cluster_id=cluster_id, jobs_killed=killed_jobs_count, user_id=user_id, endpoint="/api/v1/clusters/{cluster_id}", method="DELETE")
-                except Exception as e:
-                    logger.error("Failed to kill jobs for deleted cluster", cluster_id=cluster_id, user_id=user_id, error=str(e), endpoint="/api/v1/clusters/{cluster_id}", method="DELETE")
+                    with transaction.atomic():
+                        # First, update the cluster status to 'DELETED' to prevent race conditions
+                        cluster_service.update_cluster_status(cluster_id, "DELETED")
+                        logger.info("Cluster status updated to DELETED", cluster_id=cluster_id, user_id=user_id, endpoint="/api/v1/clusters/{cluster_id}", method="DELETE")
 
-                # Update the cluster status to 'DELETED' in local database
-                try:
-                    cluster_service.update_cluster_status(cluster_id, "DELETED")
-                    logger.info("Cluster status updated to DELETED", cluster_id=cluster_id, user_id=user_id, endpoint="/api/v1/clusters/{cluster_id}", method="DELETE")
+                        # Then kill all jobs associated with this cluster
+                        killed_jobs_count = job_service.kill_jobs_for_cluster(cluster_id)
+                        logger.info("Jobs killed for deleted cluster", cluster_id=cluster_id, jobs_killed=killed_jobs_count, user_id=user_id, endpoint="/api/v1/clusters/{cluster_id}", method="DELETE")
+
                 except Exception as e:
-                    logger.error("Failed to update cluster status to DELETED", cluster_id=cluster_id, user_id=user_id, error=str(e), endpoint="/api/v1/clusters/{cluster_id}", method="DELETE")
+                    logger.error("Failed to complete cluster deletion cleanup",
+                               cluster_id=cluster_id,
+                               user_id=user_id,
+                               error=str(e),
+                               endpoint="/api/v1/clusters/{cluster_id}",
+                               method="DELETE")
+                    # Even if cleanup fails, the actual cluster is already deleted by SkyPilot
+                    # Try to at least mark the cluster as deleted
+                    try:
+                        cluster_service.update_cluster_status(cluster_id, "DELETED")
+                        logger.info("Fallback: Cluster status updated to DELETED after cleanup failure",
+                                   cluster_id=cluster_id,
+                                   user_id=user_id,
+                                   endpoint="/api/v1/clusters/{cluster_id}",
+                                   method="DELETE")
+                    except Exception as fallback_error:
+                        logger.error("Critical: Failed to mark cluster as DELETED even in fallback",
+                                   cluster_id=cluster_id,
+                                   user_id=user_id,
+                                   error=str(fallback_error),
+                                   endpoint="/api/v1/clusters/{cluster_id}",
+                                   method="DELETE")
 
             def log_stream():
                 process = subprocess.Popen(

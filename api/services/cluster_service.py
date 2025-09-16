@@ -74,31 +74,45 @@ class ClusterService:
             raise Exception(f"Error creating cluster: {str(e)}")
 
     def update_cluster_status(self, cluster_id, status):
-        """Update cluster status in the database"""
-        # Validate the status using canonical validation
+        """Update cluster status in the database avoid errant undoing of DELETED status"""
+        # Validate the current status first
         try:
             validated_status = validate_cluster_status(status)
         except ValueError as e:
             raise Exception(f"Invalid cluster status: {str(e)}")
 
+        from django.db import transaction
+
         try:
-            if validated_status == "DELETED":
-                # Update with deleted_at timestamp
-                updated_rows = Cluster.objects.filter(id=cluster_id).update(
-                    status=validated_status,
-                    deleted_at=timezone.now()
-                )
-            else:
-                # Regular status update
-                updated_rows = Cluster.objects.filter(id=cluster_id).update(
-                    status=validated_status
-                )
+            with transaction.atomic():
+                # Get current cluster state for validation
+                try:
+                    current_cluster = Cluster.objects.select_for_update().get(id=cluster_id)
+                except Cluster.DoesNotExist:
+                    raise Exception(f"Cluster not found with ID: {cluster_id}")
 
-            # Check if the cluster exists
-            if updated_rows == 0:
-                raise Exception(f"Cluster not found with ID: {cluster_id}")
+                # Prevent overwriting DELETED status unless explicitly setting to DELETED
+                if current_cluster.status == "DELETED" and validated_status != "DELETED":
+                    from ..utils.logger import get_structured_logger
+                    logger = get_structured_logger()
+                    logger.warning("Attempted to update status of DELETED cluster",
+                                 cluster_id=cluster_id,
+                                 current_status="DELETED",
+                                 attempted_status=validated_status,
+                                 operation="cluster_status_update_blocked")
+                    return False  # Return False to indicate no update was performed
 
-            return True
+                # Perform the status update
+                if validated_status == "DELETED":
+                    # Update with deleted_at timestamp
+                    current_cluster.status = validated_status
+                    current_cluster.deleted_at = timezone.now()
+                else:
+                    # Regular status update
+                    current_cluster.status = validated_status
+
+                current_cluster.save()
+                return True
 
         except Exception as e:
             raise Exception(f"Error updating cluster status: {str(e)}")
@@ -314,6 +328,70 @@ class ClusterService:
 
         except Exception as e:
             raise Exception(f"Error allocating cluster: {str(e)}")
+
+    def allocate_cluster_atomically(self, user_id, cloud, region, instance_type):
+        """
+        Atomically find and lock a READY cluster that matches the specified criteria.
+
+        This method uses database-level row locking to prevent race conditions where
+        multiple jobs could be assigned to the same cluster simultaneously.
+
+        Args:
+            user_id: ID of the user requesting the cluster
+            cloud: Cloud provider (e.g., 'aws', 'azure')
+            region: Cloud region
+            instance_type: Instance type specification
+
+        Returns:
+            dict: Cluster information if found and successfully allocated, None otherwise
+
+        Raises:
+            Exception: If there's an error during allocation
+        """
+        from django.db import transaction
+
+        try:
+            with transaction.atomic():
+                # Use select_for_update() to acquire row-level locks on matching clusters
+                # This prevents other transactions from modifying these clusters until we commit
+                cluster = Cluster.objects.select_for_update().filter(
+                    user_id=user_id,
+                    status='READY',
+                    cloud=cloud,
+                    region=region,
+                    instance_type=instance_type
+                ).order_by('-created_at').first()
+
+                if not cluster:
+                    return None
+
+                # Update the cluster status to INUSE within the transaction
+                cluster.status = 'INUSE'
+                cluster.save()
+
+                # Convert to dict for easier serialization
+                cluster_dict = {
+                    "id": cluster.id,
+                    "name": cluster.name,
+                    "cloud": cluster.cloud,
+                    "org_id": cluster.org_id,
+                    "status": "INUSE",
+                    "work_dir": cluster.work_dir,
+                    "setup": cluster.setup,
+                    "user_id": cluster.user_id,
+                    "instance_type": cluster.instance_type,
+                    "region": cluster.region,
+                    "instance_count": cluster.instance_count,
+                    "image_id": cluster.image_id,
+                    "short_name": cluster.short_name,
+                    "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
+                    "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
+                }
+
+                return cluster_dict
+
+        except Exception as e:
+            raise Exception(f"Error atomically allocating cluster: {str(e)}")
 
     def get_cluster_by_id_for_org(self, cluster_id, user_id):
         """Get cluster by ID if it belongs to the user's organization"""

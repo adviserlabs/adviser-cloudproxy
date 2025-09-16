@@ -207,15 +207,60 @@ class AdviserRunView(APIView):
                                     cluster_status = "DELETED"
                                     logger.info("Marking new cluster as DELETED (SkyPilot will handle cleanup)", cluster_id=cluster_id, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
                                 else:
-                                    # Existing clusters should be returned to READY status for reuse
-                                    cluster_status = "READY"
-                                    logger.info("Returning existing cluster to READY status for reuse", cluster_id=cluster_id, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                                    # For existing clusters, check current status before updating
+                                    try:
+                                        current_cluster_info = cluster_service.get_cluster_by_id(cluster_id)
+                                        current_status = current_cluster_info['status']
+
+                                        if current_status == "DELETED":
+                                            logger.info("Cluster already marked as DELETED, skipping status update",
+                                                       cluster_id=cluster_id,
+                                                       user_id=user_id,
+                                                       endpoint="/api/v1/adviser/run",
+                                                       method="POST")
+                                            return  # Exit early, don't update status
+                                        elif current_status == "INUSE":
+                                            # Normal case: return INUSE cluster to READY for reuse
+                                            cluster_status = "READY"
+                                            logger.info("Returning existing cluster to READY status for reuse",
+                                                       cluster_id=cluster_id,
+                                                       previous_status=current_status,
+                                                       user_id=user_id,
+                                                       endpoint="/api/v1/adviser/run",
+                                                       method="POST")
+                                        else:
+                                            logger.warning("Cluster in unexpected state during job completion",
+                                                         cluster_id=cluster_id,
+                                                         current_status=current_status,
+                                                         user_id=user_id,
+                                                         endpoint="/api/v1/adviser/run",
+                                                         method="POST")
+                                            return  # Don't update status for unexpected states
+                                    except Exception as e:
+                                        logger.error("Failed to get current cluster status during job completion",
+                                                   cluster_id=cluster_id,
+                                                   error=str(e),
+                                                   user_id=user_id,
+                                                   endpoint="/api/v1/adviser/run",
+                                                   method="POST")
+                                        return  # Exit early on error
 
                                 try:
                                     cluster_service.update_cluster_status(cluster_id, cluster_status)
-                                    logger.info("Cluster status updated", cluster_id=cluster_id, cluster_status=cluster_status, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                                    logger.info("Cluster status updated after job completion",
+                                               cluster_id=cluster_id,
+                                               cluster_status=cluster_status,
+                                               user_id=user_id,
+                                               endpoint="/api/v1/adviser/run",
+                                               method="POST")
                                 except Exception as e:
-                                    logger.error("Failed to update cluster status", cluster_id=cluster_id, cluster_status=cluster_status, error=str(e), user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                                    logger.error("Failed to update cluster status after job completion",
+                                               cluster_id=cluster_id,
+                                               cluster_status=cluster_status,
+                                               error=str(e),
+                                               user_id=user_id,
+                                               endpoint="/api/v1/adviser/run",
+                                               method="POST")
 
                             Thread(target=monitor_process, daemon=True).start()
 
@@ -305,30 +350,34 @@ class AdviserRunView(APIView):
                     return Response({"message": "Cluster is not ready", "cluster_id": job_run_info['cluster_id'], "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
                 logger.info("Using existing cluster", cluster_info=cluster_info, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
             else:
-                # Case 2: No cluster ID - try to find available cluster
-                logger.info("No cluster ID provided, looking for available cluster")
+                # Case 2: No cluster ID - try to find and atomically allocate available cluster
+                logger.info("No cluster ID provided, looking for available cluster", user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
                 try:
-                    # Look for READY clusters for this user with matching specs
-                    available_clusters = cluster_service.get_clusters_for_user(user_id)
-                    suitable_cluster = None
-                    for cluster in available_clusters:
-                        if (cluster['status'] == 'READY' and
-                            cluster['cloud'] == job_run_info['cloud'] and
-                            cluster['region'] == job_run_info['region'] and
-                            cluster['instance_type'] == job_run_info['instance_type']):
-                            suitable_cluster = cluster
-                            break
+                    # Use atomic allocation to prevent race conditions
+                    suitable_cluster = cluster_service.allocate_cluster_atomically(
+                        user_id=user_id,
+                        cloud=job_run_info['cloud'],
+                        region=job_run_info['region'],
+                        instance_type=job_run_info['instance_type']
+                    )
 
                     if suitable_cluster:
-                        logger.info("Found suitable existing cluster", cluster_id=suitable_cluster['id'], user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                        logger.info("Atomically allocated existing cluster",
+                                   cluster_id=suitable_cluster['id'],
+                                   user_id=user_id,
+                                   endpoint="/api/v1/adviser/run",
+                                   method="POST")
                         cluster_info = suitable_cluster
+                        # Set cluster_id in job_run_info for consistency with rest of code
+                        job_run_info['cluster_id'] = suitable_cluster['id']
                     else:
                         # Case 3: No suitable cluster found - create new one
-                        logger.info("No suitable cluster found, creating new cluster")
+                        logger.info("No suitable cluster found, creating new cluster", user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
                         create_new_cluster = True
                 except Exception as e:
-                    logger.error("Error looking for available clusters", error=str(e), user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                    logger.error("Error atomically allocating cluster", error=str(e), user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
                     # Fall back to creating new cluster
+                    logger.info("Falling back to creating new cluster due to allocation error", user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
                     create_new_cluster = True
 
             if create_new_cluster:
@@ -486,47 +535,73 @@ class AdviserRunView(APIView):
                         logger.error("Failed to reset cluster status after streaming failure", error=str(reset_error))
                     return Response({"message": "Failed to create streaming response", "status": "error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-            # Unified execution path for both new and existing clusters
-            # Mark cluster as INUSE (for both new and existing clusters)
+            # Unified execution path for existing clusters (already allocated atomically)
+            # For atomically allocated clusters, they're already in INUSE status
             try:
                 cluster_info = cluster_service.get_cluster_by_id(job_run_info['cluster_id'])
-                if cluster_info['status'] != "READY":
-                    logger.error("Cluster is not ready", cluster_id=job_run_info['cluster_id'])
-                    return Response({"message": "Cluster is not ready", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
+                if cluster_info['status'] not in ["READY", "INUSE"]:
+                    logger.error("Cluster is not in valid state for job execution",
+                               cluster_id=job_run_info['cluster_id'],
+                               cluster_status=cluster_info['status'],
+                               user_id=user_id,
+                               endpoint="/api/v1/adviser/run",
+                               method="POST")
+                    return Response({"message": "Cluster is not in valid state for job execution", "cluster_id": job_run_info['cluster_id'], "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
+
+                # If cluster is READY (manually specified cluster), mark it as INUSE
+                if cluster_info['status'] == "READY":
+                    cluster_service.update_cluster_status(job_run_info['cluster_id'], "INUSE")
+                    logger.info("Cluster status updated to INUSE for manually specified cluster", cluster_id=job_run_info['cluster_id'])
+                else:
+                    logger.info("Using atomically allocated cluster already in INUSE", cluster_id=job_run_info['cluster_id'])
+
                 logger.info("Cluster info retrieved", cluster_info=cluster_info)
             except Exception as e:
                 logger.error("Failed to get cluster info for execution", cluster_id=job_run_info['cluster_id'], error=str(e), user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
                 return Response({"message": "Failed to get cluster info", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
 
-            # Mark cluster as INUSE
+            # Create job record in the local database with transaction handling
+            from django.db import transaction
             try:
-                cluster_service.update_cluster_status(job_run_info['cluster_id'], "INUSE")
-                logger.info("Cluster status updated to INUSE", cluster_id=job_run_info['cluster_id'])
+                with transaction.atomic():
+                    job = job_service.create_job(
+                        user_id=user_id,
+                        run=job_run_info["run"],
+                        work_dir=job_run_info["work_dir"],
+                        setup=job_run_info["setup"],
+                        mount=job_run_info["mount"],
+                        cloud=cluster_info["cloud"],
+                        cluster_id=job_run_info["cluster_id"]
+                    )
+                    logger.info("Job created", job=job, cluster_id=job_run_info['cluster_id'], user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                    job_id = job["id"]
             except Exception as e:
-                logger.error("Failed to update cluster status to INUSE", cluster_id=job_run_info['cluster_id'], error=str(e))
-                return Response({"message": "Failed to update cluster status", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
-
-            # Create job record in the local database
-            try:
-                job = job_service.create_job(
-                    user_id=user_id,
-                    run=job_run_info["run"],
-                    work_dir=job_run_info["work_dir"],
-                    setup=job_run_info["setup"],
-                    mount=job_run_info["mount"],
-                    cloud=cluster_info["cloud"],
-                    cluster_id=job_run_info["cluster_id"]
-                )
-                logger.info("Job created", job=job)
-                job_id = job["id"]
-            except Exception as e:
-                logger.error("Failed to create job", cluster_id=job_run_info['cluster_id'], error=str(e))
+                logger.error("Failed to create job", cluster_id=job_run_info['cluster_id'], error=str(e), user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
                 # Reset cluster status back to READY since job creation failed
+                # Only do this for atomically allocated clusters (which are in INUSE)
                 try:
-                    cluster_service.update_cluster_status(job_run_info['cluster_id'], "READY")
-                    logger.info("Reset cluster status back to READY due to job creation failure", cluster_id=job_run_info['cluster_id'])
+                    current_cluster_info = cluster_service.get_cluster_by_id(job_run_info['cluster_id'])
+                    if current_cluster_info['status'] == "INUSE":
+                        cluster_service.update_cluster_status(job_run_info['cluster_id'], "READY")
+                        logger.info("Reset atomically allocated cluster status back to READY due to job creation failure",
+                                   cluster_id=job_run_info['cluster_id'],
+                                   user_id=user_id,
+                                   endpoint="/api/v1/adviser/run",
+                                   method="POST")
+                    else:
+                        logger.warning("Cluster not in INUSE state, skipping status reset",
+                                     cluster_id=job_run_info['cluster_id'],
+                                     cluster_status=current_cluster_info['status'],
+                                     user_id=user_id,
+                                     endpoint="/api/v1/adviser/run",
+                                     method="POST")
                 except Exception as reset_error:
-                    logger.error("Failed to reset cluster status", error=str(reset_error))
+                    logger.error("Failed to reset cluster status after job creation failure",
+                               cluster_id=job_run_info['cluster_id'],
+                               error=str(reset_error),
+                               user_id=user_id,
+                               endpoint="/api/v1/adviser/run",
+                               method="POST")
                 return Response({"message": "Failed to create job", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
 
             # Save the uploaded zip file
@@ -612,12 +687,35 @@ class AdviserRunView(APIView):
                 response['X-Accel-Buffering'] = 'no'
                 return response
             except Exception as e:
-                logger.error("Failed to create streaming response", error=str(e))
+                logger.error("Failed to create streaming response for existing cluster execution",
+                           cluster_id=cluster_info["id"],
+                           error=str(e),
+                           user_id=user_id,
+                           endpoint="/api/v1/adviser/run",
+                           method="POST")
                 # Reset cluster status since streaming response failed (existing clusters go back to READY)
                 try:
-                    cluster_service.update_cluster_status(cluster_info["id"], "READY")
-                    logger.info("Reset cluster status to READY due to streaming response failure", cluster_id=cluster_info['id'])
+                    current_cluster_info = cluster_service.get_cluster_by_id(cluster_info["id"])
+                    if current_cluster_info['status'] == "INUSE":
+                        cluster_service.update_cluster_status(cluster_info["id"], "READY")
+                        logger.info("Reset cluster status to READY due to streaming response failure",
+                                   cluster_id=cluster_info['id'],
+                                   user_id=user_id,
+                                   endpoint="/api/v1/adviser/run",
+                                   method="POST")
+                    else:
+                        logger.warning("Cluster not in INUSE state during streaming failure cleanup",
+                                     cluster_id=cluster_info['id'],
+                                     cluster_status=current_cluster_info['status'],
+                                     user_id=user_id,
+                                     endpoint="/api/v1/adviser/run",
+                                     method="POST")
                 except Exception as reset_error:
-                    logger.error("Failed to reset cluster status after streaming failure", error=str(reset_error))
+                    logger.error("Failed to reset cluster status after streaming failure",
+                               cluster_id=cluster_info["id"],
+                               error=str(reset_error),
+                               user_id=user_id,
+                               endpoint="/api/v1/adviser/run",
+                               method="POST")
                 return Response({"message": "Failed to create streaming response", "status": "error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

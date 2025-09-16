@@ -64,7 +64,7 @@ class JobService:
             raise Exception(f"Error creating job: {str(e)}")
 
     def update_job_status(self, job_id, status):
-        """Update job status in the database"""
+        """Update job status in the database with transition validation"""
         # Validate and normalize the status using canonical validation
         try:
             db_status = validate_job_status(status)
@@ -78,11 +78,26 @@ class JobService:
 
             logger.debug("Updating job status", extra={"job_id": job_id, "current_status": current_status, "new_status": db_status, "operation": "status_update"})
 
+            # Validate status transitions to prevent invalid state changes
+            terminal_states = ['SUCCESS', 'FAIL', 'KILLED']
+            if current_status in terminal_states and db_status not in terminal_states:
+                logger.warning("Attempted invalid status transition from terminal state",
+                             extra={"job_id": job_id,
+                                   "current_status": current_status,
+                                   "attempted_status": db_status,
+                                   "operation": "status_transition_validation"})
+                # Allow the transition but log it as suspicious
+                logger.warning("Allowing suspicious status transition - this may indicate a race condition",
+                             extra={"job_id": job_id,
+                                   "current_status": current_status,
+                                   "new_status": db_status,
+                                   "operation": "status_transition_allowed"})
+
             # Update status using Django ORM
             job.status = db_status
 
-            # Set completed_at timestamp if job is finishing (SUCCESS or FAIL)
-            if db_status in ['SUCCESS', 'FAIL']:
+            # Set completed_at timestamp if job is finishing (SUCCESS, FAIL, or KILLED)
+            if db_status in ['SUCCESS', 'FAIL', 'KILLED'] and not job.completed_at:
                 job.completed_at = timezone.now()
                 logger.debug("Setting completed_at timestamp", extra={"job_id": job_id, "operation": "set_completion_timestamp", "status": db_status})
 
