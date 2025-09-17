@@ -225,3 +225,14 @@ STATIC_URL = "static/"
 # https://docs.djangoproject.com/en/4.1/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# Temporary files configuration
+# Set Django to use /var/tmp/ instead of /tmp for temporary files
+FILE_UPLOAD_TEMP_DIR = "/var/tmp/"
+
+# Set system temporary directory for all Python operations (including zipfile)
+import tempfile
+tempfile.tempdir = "/var/tmp/"
+os.environ['TMPDIR'] = "/var/tmp/"
+os.environ['TMP'] = "/var/tmp/"
+os.environ['TEMP'] = "/var/tmp/"
