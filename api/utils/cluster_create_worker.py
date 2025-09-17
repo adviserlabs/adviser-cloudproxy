@@ -27,6 +27,7 @@ DEBUG_ENABLED = settings.DEBUG
 
 def parse_arguments():
     if len(sys.argv) < 8 or len(sys.argv) > 10:
+        logger.error("Invalid arguments provided", operation="argument_parsing", service="cluster_worker")
         print("Usage: python cluster_create_worker.py <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <instance_count> [storage_size] [image_id]")
         sys.exit(1)
 
@@ -52,7 +53,7 @@ def parse_arguments():
 
 def wait_for_cluster_up(cluster_name, timeout_minutes=60):
     """Wait for cluster to be UP, checking every 10 seconds"""
-    print(f"Waiting for cluster '{cluster_name}' to be UP...", flush=True)
+    logger.info("Waiting for cluster to be UP", cluster_name=cluster_name, operation="cluster_status_wait", service="cluster_worker")
     timeout_seconds = timeout_minutes * 60
     start_time = time.time()
     check_count = 0
@@ -120,31 +121,28 @@ def wait_for_cluster_up(cluster_name, timeout_minutes=60):
                                    operation="cluster_status_check")
 
                 if status_value == 'UP':
-                    print(f" - Cluster '{cluster_name}' is {status_value}!", flush=True)
+                    logger.info("Cluster status confirmed", cluster_name=cluster_name, status=status_value, operation="cluster_status_check", service="cluster_worker")
                     return True
                 elif status_value == 'INIT':
-                    print(f" - Cluster '{cluster_name}' is still initializing ({cluster_status})", flush=True)
+                    logger.info("Cluster still initializing", cluster_name=cluster_name, status=cluster_status, operation="cluster_status_check", service="cluster_worker")
                     # Continue waiting - don't exit the function
                     pass
                 elif status_value == 'STOPPED':
-                    print(f" - Cluster '{cluster_name}' failed during creation and is now STOPPED.", flush=True)
-                    print(f" - This usually indicates a setup failure or resource allocation issue.", flush=True)
+                    logger.error("Cluster creation failed - now STOPPED", cluster_name=cluster_name, status=status_value, reason="setup_failure_or_resource_allocation", operation="cluster_status_check", service="cluster_worker")
                     return False
                 else:
-                    print(f" - Cluster '{cluster_name}' has unexpected status: {status_value}", flush=True)
-                    print(f" - This is unusual - cluster should be INIT, UP, or STOPPED during creation.", flush=True)
+                    logger.warning("Cluster has unexpected status", cluster_name=cluster_name, status=status_value, expected_statuses=["INIT", "UP", "STOPPED"], operation="cluster_status_check", service="cluster_worker")
                     return False
             else:
                 # No cluster found in status - check if it disappeared after being seen
                 if cluster_seen_before:
-                    print(f" - Failure of Cluster '{cluster_name}': gone from cluster list after initialization.", flush=True)
-                    print(f" - Check Adviser API server logs for ResourcesUnavailableError or other failures.", flush=True)
+                    logger.error("Cluster disappeared from cluster list after initialization", cluster_name=cluster_name, troubleshooting="Check API server logs for ResourcesUnavailableError", operation="cluster_status_check", service="cluster_worker")
                     return False
                 else:
-                    print(f" - No status information yet for cluster '{cluster_name}'", flush=True)
+                    logger.info("No status information available yet", cluster_name=cluster_name, operation="cluster_status_check", service="cluster_worker")
 
         except Exception as e:
-            print(f" - Error checking cluster status: {str(e)} (this is abnormal)", flush=True)
+            logger.error("Error checking cluster status (abnormal)", cluster_name=cluster_name, error=str(e), operation="cluster_status_check", service="cluster_worker")
             if DEBUG_ENABLED:
                 logger.debug("Exception during cluster status check",
                            cluster_name=cluster_name,
@@ -158,28 +156,21 @@ def wait_for_cluster_up(cluster_name, timeout_minutes=60):
                            operation="cluster_status_check")
 
         # Wait 15 seconds before checking again
+        sleep_seconds = 15
         if DEBUG_ENABLED:
             next_check_count = check_count + 1
-            print(f" - Sleeping until next check #{next_check_count}", flush=True)
+            logger.debug("Sleeping until next status check", cluster_name=cluster_name, check_number=next_check_count, sleep_seconds=sleep_seconds, operation="cluster_status_wait", service="cluster_worker")
 
-        time.sleep(15)
+        time.sleep(sleep_seconds)
 
-    print(f"Timeout waiting for cluster '{cluster_name}' to be UP after {timeout_minutes} minutes (1 hour)", flush=True)
+    logger.error("Timeout waiting for cluster to be UP", cluster_name=cluster_name, timeout_minutes=timeout_minutes, operation="cluster_creation_timeout", service="cluster_worker")
     return False
 
 setup_command, workdir, cloud, instance_type, region, cluster_name, instance_count, storage_size_gib, image_id = parse_arguments()
 
 # Note: Removed debug logging to avoid interfering with subprocess stdout communication
 
-print(f"setup_command: {setup_command}", flush=True)
-print(f"workdir: {workdir}", flush=True)
-print(f"cloud: {cloud}", flush=True)
-print(f"instance_type: {instance_type}", flush=True)
-print(f"region: {region}", flush=True)
-print(f"cluster_name: {cluster_name}", flush=True)
-print(f"instance_count: {instance_count}", flush=True)
-print(f"storage_size_gib: {storage_size_gib}", flush=True)
-print(f"image_id: {image_id}", flush=True)
+logger.info("Cluster creation parameters", setup_command=setup_command, workdir=workdir, cloud=cloud, instance_type=instance_type, region=region, cluster_name=cluster_name, instance_count=instance_count, storage_size_gib=storage_size_gib, image_id=image_id, operation="cluster_creation_start", service="cluster_worker")
 cloud = AWS() if cloud.lower() == "aws" else Azure()
 
 # skypilot uses "num_nodes" for instance count
@@ -210,11 +201,11 @@ if storage_size_gib is not None:
 
 if image_id is not None:
     resource_kwargs['image_id'] = image_id
-    print(f"Using custom AMI: {image_id} (for ARM64 instances)", flush=True)
+    logger.info("Using custom AMI for ARM64 instances", image_id=image_id, instance_type=instance_type, operation="resource_setup", service="cluster_worker")
 
 task.set_resources(Resources(**resource_kwargs))
 
-print(f"Starting cluster creation for '{cluster_name}'...", flush=True)
+logger.info("Starting cluster creation", cluster_name=cluster_name, operation="cluster_creation_start", service="cluster_worker")
 
 if DEBUG_ENABLED:
     logger.debug("Launching cluster with configuration",
@@ -233,7 +224,7 @@ launch_start_time = time.time()
 launch(task, cluster_name=cluster_name)
 launch_end_time = time.time()
 
-print(f"Launch command completed. Checking cluster status...", flush=True)
+logger.info("Launch command completed, checking cluster status", cluster_name=cluster_name, operation="cluster_creation_launch_complete", service="cluster_worker")
 
 if DEBUG_ENABLED:
     launch_duration = launch_end_time - launch_start_time
@@ -247,8 +238,8 @@ if DEBUG_ENABLED:
 
 # Wait for cluster to be UP
 if wait_for_cluster_up(cluster_name):
-    print(f"Cluster '{cluster_name}' creation completed successfully!", flush=True)
+    logger.info("Cluster creation completed successfully", cluster_name=cluster_name, operation="cluster_creation_success", service="cluster_worker")
     sys.exit(0)
 else:
-    print(f"Cluster '{cluster_name}' creation failed or timed out.", flush=True)
+    logger.error("Cluster creation failed or timed out", cluster_name=cluster_name, operation="cluster_creation_failure", service="cluster_worker")
     sys.exit(1)

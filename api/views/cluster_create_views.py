@@ -156,7 +156,14 @@ class ClusterCreateView(APIView):
                     "AZURE_CLIENT_ID": azure_credentials['azureClientId'],
                     "AZURE_CLIENT_SECRET": azure_credentials['azureClientSecret'],
                     "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
+                    # Pass logging configuration to subprocess
+                    "LOG_LEVEL": os.getenv('LOG_LEVEL', 'INFO'),
+                    "ADVISER_ENV": getattr(settings, 'ADVISER_ENV', 'dev'),
                     }
+
+        # Pass LOG_FILE if set in parent process
+        if os.getenv('LOG_FILE'):
+            env_vars["LOG_FILE"] = os.getenv('LOG_FILE')
 
         # DEBUG: Log the environment variables being set
         logger.debug("CLUSTER_CREATE - Environment variables being set",

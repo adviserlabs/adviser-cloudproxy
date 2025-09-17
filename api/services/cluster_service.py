@@ -2,7 +2,7 @@ import os
 from datetime import datetime
 from django.utils import timezone
 from ..models import User, Cluster, Organization
-from ..utils.name_generator import generate_random_name
+from ..utils.name_generator import generate_name_from_id
 from ..utils.status_constants import validate_cluster_status
 
 class ClusterService:
@@ -21,11 +21,7 @@ class ClusterService:
             # Get user with org_id
             user = User.objects.select_related('org').get(id=user_id)
 
-            # Generate short_name if not provided
-            if short_name is None:
-                short_name = generate_random_name(10)
-
-            # Create cluster record using Django ORM
+            # Create cluster record using Django ORM (short_name will be generated after save)
             cluster = Cluster.objects.create(
                 name='',  # Will be updated below
                 cloud=cloud,
@@ -38,13 +34,18 @@ class ClusterService:
                 region=region,
                 instance_count=instance_count,
                 image_id=image_id,
-                short_name=short_name,
+                short_name='',  # Will be updated below
                 created_at=timezone.now(),
                 deleted_at=None
             )
 
-            # Update cluster name based on org_id and id
+            # Generate short_name from cluster ID if not provided
+            if short_name is None:
+                short_name = generate_name_from_id(cluster.id)
+
+            # Update cluster name and short_name based on org_id and id
             cluster.name = f'adviser-org-{user.org.id}-clst-{cluster.id}'
+            cluster.short_name = short_name
             cluster.save()
 
             # Convert to dict for easier serialization

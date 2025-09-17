@@ -127,7 +127,14 @@ class AdviserRunView(APIView):
             "SKYPILOT_MINIMIZE_LOGGING": settings.SKYPILOT_MINIMIZE_LOGGING,
             "SKYPILOT_DEBUG": settings.SKYPILOT_DEBUG,
             "PYTHONUNBUFFERED": "1",
+            # Pass logging configuration to subprocess
+            "LOG_LEVEL": os.getenv('LOG_LEVEL', 'INFO'),
+            "ADVISER_ENV": getattr(settings, 'ADVISER_ENV', 'dev'),
         }
+
+        # Pass LOG_FILE if set in parent process
+        if os.getenv('LOG_FILE'):
+            env_vars["LOG_FILE"] = os.getenv('LOG_FILE')
 
         if cloud_provider == 'aws' and aws_credentials:
             env_vars.update({

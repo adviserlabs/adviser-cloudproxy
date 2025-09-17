@@ -40,7 +40,7 @@ def log_azure_env_vars():
                 azure_env_vars[key] = value
 
     if getattr(settings, 'ADVISER_ENV', 'dev') != 'prod':
-        print(f"DEBUG: Azure environment variables: {azure_env_vars}")
+        logger.debug("Azure environment variables", azure_env_vars=azure_env_vars, operation="environment_setup", service="worker")
     return azure_env_vars
 
 # Force all SkyPilot output to go to stdout
@@ -65,6 +65,7 @@ terminate the cluster when the command completes. Output is streamed back to the
 
 def parse_arguments():
     if len(sys.argv) not in [13, 14]:
+        logger.error("Invalid arguments provided", operation="argument_parsing", service="worker")
         print("Usage: python adviser_run_worker.py <run_command> <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <mount> <bucket_name> <clean> <job_id> <force_new_cluster> [image_id]")
         sys.exit(1)
 
@@ -94,7 +95,7 @@ force_new_cluster = force_new_cluster.lower() == "true"
 
 # Debug: Log Azure environment variables at startup (only in non-production)
 if getattr(settings, 'ADVISER_ENV', 'dev') != 'prod':
-    print(f"DEBUG: Worker starting with cloud={cloud}, cluster_name={cluster_name}")
+    logger.debug("Worker starting", cloud=cloud, cluster_name=cluster_name, operation="worker_startup", service="worker")
     azure_env_vars = log_azure_env_vars()
 else:
     azure_env_vars = {}
@@ -148,8 +149,8 @@ if bucket_name != "":
     actual_mount = mount if mount != "" else "output"
 
     if getattr(settings, 'ADVISER_ENV', 'dev') != 'prod':
-        print(f"DEBUG: About to create storage - bucket_name={bucket_name}, storage_type={storage_type}, region={region}")
-        print(f"DEBUG: Azure env vars before storage creation: {log_azure_env_vars()}")
+        logger.debug("About to create storage", bucket_name=bucket_name, storage_type=str(storage_type), region=region, operation="storage_creation", service="worker")
+        logger.debug("Azure env vars before storage creation", azure_env_vars=log_azure_env_vars(), operation="storage_creation", service="worker")
 
     storage = Storage(name=bucket_name, mode=StorageMode.MOUNT)
     add_store_with_retries(storage, storage_type, region)
@@ -159,7 +160,7 @@ if bucket_name != "":
             try:
                 job_service.update_job_azure_storage(job_id, storage_account_name, resource_group_name)
             except Exception as e:
-                print(f"Failed to update job with Azure storage account: {str(e)}")
+                logger.error("Failed to update job with Azure storage account", job_id=job_id, error=str(e), operation="storage_creation", service="worker")
                 raise Exception("Failed to update job with Azure storage account")
     task.set_storage_mounts({
             f'./{actual_mount}': storage
@@ -175,7 +176,7 @@ if force_new_cluster:
 
     if image_id is not None:
         resource_kwargs['image_id'] = image_id
-        print(f"Using custom AMI for job: {image_id} (for ARM64 instances)", flush=True)
+        logger.info("Using custom AMI for job", image_id=image_id, instance_type=instance_type, operation="resource_setup", service="worker")
 
     task.set_resources(Resources(**resource_kwargs))
 
@@ -188,7 +189,7 @@ if not force_new_cluster and bucket_name != "":
     try:
         exec(cleanup_task, cluster_name=cluster_name, stream_logs=False)
     except Exception as e:
-        print(f"Failed to clean remote mount directory: {str(e)} (continuing anyway)")
+        logger.warning("Failed to clean remote mount directory, continuing anyway", cluster_name=cluster_name, mount_path=f"~/sky_workdir/{actual_mount}", error=str(e), operation="cleanup", service="worker")
 
 # Launch the job with SkyPilot's built-in cleanup behavior
 job_id, handle = launch(task, cluster_name=cluster_name, down=clean, stream_logs=True, _quiet_optimizer=True)
@@ -206,12 +207,12 @@ else:
     # due to SkyPilot's write-back delays (1s) and cache polling intervals (10s)
     if bucket_name != "":
         actual_mount = mount if mount != "" else "output"
-        print(f"INFO: Job completed, allowing 15 seconds for storage sync to complete...")
-        print(f"INFO: Cloud Bucket Name: {bucket_name}")
+        logger.info("Job completed, allowing storage sync time", sync_wait_seconds=15, operation="storage_sync", service="worker")
+        logger.info("Storage sync details", bucket_name=bucket_name, mount_path=actual_mount, operation="storage_sync", service="worker")
 
         import time
         time.sleep(15)
-        print(f"INFO: Storage sync wait period completed")
+        logger.info("Storage sync wait period completed", operation="storage_sync", service="worker")
 
     # Use tail_logs exit code as primary indicator since SkyPilot messaging is inconsistent
     if tail_logs_exit_code == 0:

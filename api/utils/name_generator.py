@@ -1,87 +1,96 @@
-import random
-
-def generate_random_name(num_letters=10):
+def generate_name(number):
     """
-    Generate a semi-random pronounceable short_name
+    Generate a name from a number using hex conversion and phonetic mapping.
 
     Args:
-        num_letters (int): Target length of the name (default: 10)
+        number: int or hex string - the number to convert to a name
 
     Returns:
-        str: A pronounceable random name
+        str: Generated name using alternating fricative/wah sounds
     """
-    word_starts = [
-        "ag", "ar", "br", "bl", "bw", "ch", "cl", "cr", "cw", "cy", "dr", "dw", "dl", "dr",
-        "en", "et", "fl", "fr", "gl", "gr", "gh", "gw", "ha", "ib", "il", "ir", "kl", "kr",
-        "tr", "tw", "ph", "pl", "pr", "ps", "qu", "rh", "sl", "sr", "st", "th", "tr", "wr"
+
+    # Convert number to integer first
+    if isinstance(number, str) and number.startswith('0x'):
+        num_int = int(number, 16)
+    elif isinstance(number, str):
+        num_int = int(number, 16 if 'x' in number.lower() or any(c in number.lower() for c in 'abcdef') else 10)
+    else:
+        num_int = number
+
+    # Convert to custom base-64 (where digits increment sequentially)
+    def to_base64(num):
+        if num == 0:
+            return [0]
+        digits = []
+        while num > 0:
+            digits.append(num % 64)
+            num //= 64
+        return digits
+
+    base64_digits = to_base64(num_int)
+    # Use digits in natural order (least significant first, which is what we want)
+    digits = base64_digits
+
+    # Base64 character set in order: A-Z, a-z, 0-9, +, /
+    b64_chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+
+    # 64 name starts, this list is perfectly-ordered (a-z, a-z, a-z, etc)
+    name_starts = [
+        'alt', 'bre', 'cra', 'der', 'ent', 'fan', 'gri', 'har', 'ind', 'jor', 'kan', 'len', 'mar', 'nan', 'ord', 'pre', 'qua', 'ren', 'sil', 'ter', 'ult', 'van', 'wil', 'xen', 'yon', 'zen',
+        'arc', 'bel', 'cor', 'dal', 'eli', 'fel', 'gal', 'hol', 'ise', 'jel', 'kel', 'lor', 'mer', 'nel', 'ore', 'pel', 'que', 'rec', 'sav', 'tal', 'ure', 'vor', 'wan', 'xia', 'yua', 'zui',
+        'ana', 'bar', 'car', 'din', 'ear', 'fra', 'gro', 'hin', 'ira', 'jwa', 'kre', 'lar'
     ]
 
-    wah_mids = [
-        "ai", "al", "ao", "ar", "au", "ay", "ea", "ei", "eo", "er", "eu", "ey", "ia", "io",
-        "ir", "oa", "oi", "oo", "or", "ou", "ur", "ui", "ua", "uo", "oy", "ya", "ye", "yi",
-        "yo", "yu"
+    # 64 fricative sounds in alphabetical order
+    fricatives = [
+        'ba', 'ca', 'da', 'fa', 'ga', 'ha', 'ja', 'ka', 'la', 'mm', 'na', 'pa', 'ra', 'sa', 'th',
+        'be', 'ce', 'de', 'fe', 'ge', 'he', 'll', 'ke', 'le', 'me', 'ne', 'pw', 'rr', 'sr',
+        'bi', 'ch', 'di', 'ss', 'gi', 'ff', 'nn', 'ki', 'pp', 'mi', 'ni', 'pi', 'ri', 'sh',
+        'bo', 'cl', 'do', 'fl', 'gl', 'dd', 'jo', 'ko', 'lo', 'mo', 'no', 'pl',
+        'bb', 'cr', 'dr', 'fr', 'gr', 'kr', 'cc', 'pr', 'by'
     ]
 
-    chk_mids = [
-        "bb", "ch", "ck", "cr", "dd", "dr", "ff", "fr", "gg", "gh", "gr", "kl", "kr", "lm",
-        "ld", "mn", "mm", "nb", "nd", "nn", "ns", "ph", "pr", "pt", "qu", "rb", "rg", "rr",
-        "rs", "ss", "st", "th", "tt", "tr", "vr", "wr", "xx", "zr"
+    # 64 wah/vowel sounds in alphabetical order
+    wahs = [
+        'ah', 'ai', 'al', 'am', 'an', 'ar', 'as', 'at', 'aw', 'ay',
+        'ea', 'ed', 'ee', 'eh', 'el', 'em', 'en', 'er', 'es', 'et',
+        'ew', 'ey', 'ic', 'id', 'if', 'iu', 'il', 'im', 'in', 'ip',
+        'ir', 'is', 'it', 'iv', 'ix', 'iy', 'oa', 'od', 'oh', 'ok',
+        'ol', 'om', 'on', 'op', 'or', 'os', 'ot', 'ow', 'ox', 'oy',
+        'ua', 'ub', 'ue', 'uh', 'ui', 'ul', 'um', 'un', 'up', 'ur',
+        'us', 'ut', 'uw', 'uy'
     ]
 
-    word_ends = [
-        "b", "bs", "ck", "cs", "ct", "dd", "ds", "gh", "ght", "lc", "le", "lf", "lm", "lp",
-        "ls", "lt", "lv", "ly", "mb", "me", "mm", "nf", "ng", "nk", "ns", "pp", "ps", "rs",
-        "rt", "sh", "st", "th", "ph"
-    ]
+    name = ""
+    num_bits = 0
 
-    # Start with a random word start
-    ret_word = random.choice(word_starts)
+    # First character gets name start, then alternating fricatives/wah sounds
+    for i, digit in enumerate(digits):
+        char_index = digit
 
-    # Add middle sections until we're within 6 characters of target length
-    while len(ret_word) < num_letters - 6:
-        ret_word += random.choice(wah_mids) + random.choice(chk_mids)
+        num_bits += 1
+        if num_bits >= 4:
+            name += "-"
+            num_bits = 0
 
-    # Add final vowel + ending
-    ret_word += random.choice(wah_mids) + random.choice(word_ends)
+        if i == 0:  # First character - name start
+            name += name_starts[char_index]
+        elif i % 2 == 1:  # Odd positions after first - fricatives
+            name += fricatives[char_index]
+        else:  # Even positions after first - wah sounds
+            name += wahs[char_index]
 
-    # If still too short, add smart letters
-    if len(ret_word) < num_letters:
-        ret_word = add_smart_letters(ret_word, num_letters - len(ret_word))
+    return name
 
-    return ret_word
 
-def add_smart_letters(word, num_letters):
+def generate_name_from_id(cluster_id):
     """
-    Add letters to the end of word trying to maintain pronounceability.
+    Generate a cluster name from a cluster ID.
 
     Args:
-        word (str): The word to extend
-        num_letters (int): Number of letters to add
+        cluster_id: int - the cluster ID to convert to a name
 
     Returns:
-        str: Extended word
+        str: Generated cluster name using deterministic phonetic mapping
     """
-    vowels = "aeiouy"
-    consonants = "bcdfghjklmnpqrstvwxz"
-
-    for _ in range(num_letters):
-        if ends_in_vowel(word):
-            word += random.choice(consonants)
-        else:
-            word += random.choice(vowels)
-
-    return word
-
-def ends_in_vowel(word):
-    """
-    Check if the word ends in a vowel.
-
-    Args:
-        word (str): Word to check
-
-    Returns:
-        bool: True if word ends in vowel
-    """
-    if not word:
-        return False
-    return word[-1].lower() in "aeiouy"
+    return generate_name(cluster_id)
