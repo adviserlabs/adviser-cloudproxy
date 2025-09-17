@@ -6,6 +6,14 @@ import time
 grandparent_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(grandparent_dir)
 
+# Import Django settings to check DEBUG mode
+import django
+from django.conf import settings
+if not settings.configured:
+    os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'adviser_cloud_proxy.settings')
+    django.setup()
+
+# Now we can safely import Django-dependent modules
 from private_skypilot.sky import Task, AWS, Azure, Resources, launch
 from private_skypilot.sky.core import status
 from private_skypilot.sky.utils.status_lib import ClusterStatus
@@ -13,13 +21,6 @@ from api.utils.logger import get_structured_logger
 
 # Initialize structured logger
 logger = get_structured_logger()
-
-# Import Django settings to check DEBUG mode
-import django
-from django.conf import settings
-if not settings.configured:
-    os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'adviser_cloud_proxy.settings')
-    django.setup()
 
 # Check if DEBUG logging is enabled via Django settings
 DEBUG_ENABLED = settings.DEBUG
