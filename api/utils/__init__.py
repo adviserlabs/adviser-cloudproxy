@@ -1,4 +1,3 @@
-from ..models import User
 from .logger import get_structured_logger
 
 def get_user_id_from_request(request):
@@ -39,6 +38,7 @@ def get_user_id_from_request(request):
         return None
 
 def get_org_id_from_request(request):
+    from ..models import User
     logger = get_structured_logger()
 
     user_id = get_user_id_from_request(request)
