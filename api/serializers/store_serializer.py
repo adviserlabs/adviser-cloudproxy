@@ -3,7 +3,7 @@ from drf_spectacular.utils import extend_schema_serializer
 
 
 @extend_schema_serializer(component_name="StoreRequestSerializer")
-class StoreRequestSerializer(serializers.Serializer):
+class StorePostSerializer(serializers.Serializer):
     name = serializers.CharField(
         required=True,
         max_length=255,
@@ -19,7 +19,20 @@ class StoreRequestSerializer(serializers.Serializer):
         return value.strip()
 
 
+@extend_schema_serializer(component_name="StorePatchSerializer")
+class StorePatchSerializer(serializers.Serializer):
+    url = serializers.URLField(
+        required=True,
+        max_length=2048,
+    )
+
+
 @extend_schema_serializer(component_name="StoreResponseSerializer")
 class StoreResponseSerializer(serializers.Serializer):
     name = serializers.CharField()
     url = serializers.URLField()
+
+
+@extend_schema_serializer(component_name="StoreListResponseSerializer")
+class StoreListResponseSerializer(serializers.Serializer):
+    stores = StoreResponseSerializer(many=True)
