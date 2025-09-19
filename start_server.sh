@@ -54,6 +54,8 @@ else
 	# Ensure Django settings module is set
 	export DJANGO_SETTINGS_MODULE="adviser_cloud_proxy.settings"
 
+	source .venv/bin/activate
+
 	# Start Gunicorn with our configuration
 	exec gunicorn -c gunicorn_config.py "adviser_cloud_proxy.wsgi:application" >> ../acp.log 2>&1 &
 	disown %1
