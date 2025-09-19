@@ -49,6 +49,7 @@ class ClusterView(APIView):
             region = serializer.validated_data.get('region')
             setup = serializer.validated_data.get('setup')
             work_dir = serializer.validated_data.get('workDir')
+            stores = serializer.validated_data.get('stores')
             status_value = serializer.validated_data.get('status', 'PENDING')
             instance_count = serializer.validated_data.get('instanceCount', 1)
 
@@ -60,6 +61,7 @@ class ClusterView(APIView):
                 region=region,
                 setup=setup,
                 work_dir=work_dir,
+                stores=stores,
                 status=status_value,
                 instance_count=instance_count
             )

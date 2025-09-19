@@ -19,6 +19,7 @@ from ..services import aws_service, azure_service, cluster_service
 from ..utils import get_user_id_from_request
 from drf_spectacular.utils import extend_schema, OpenApiExample
 from drf_spectacular.types import OpenApiTypes
+from ..models import User
 
 
 class ClusterCreateView(APIView):
@@ -118,48 +119,55 @@ class ClusterCreateView(APIView):
         user_id = get_user_id_from_request(request)
         logger.info("Cluster info received", cluster_info=cluster_info, user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
 
+        # Get the user's organization from the database using Django ORM
+        try:
+            user = User.objects.select_related('org').get(id=user_id)
+            org = user.org
+        except User.DoesNotExist:
+            logger.error("User not found", user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
+            return Response({"error": "User not found"}, status=status.HTTP_404_NOT_FOUND)
+
         # Get AWS credentials from local service
         try:
-
             # DEBUG: Log the authenticated user details
             if settings.DEBUG:
                 logger.debug("CLUSTER_CREATE - Authenticated user details", user_id=user_id, jwt_sub=getattr(request.auth, 'payload', {}).get('sub', 'N/A'), endpoint="/api/v1/clusters/create", method="POST")
                 logger.debug("CLUSTER_CREATE - About to lookup credentials", user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
 
-            aws_credentials = aws_service.get_aws_credentials(user_id)
-            logger.info("AWS credentials retrieved", user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
+            aws_credentials = aws_service.get_aws_credentials(org)
+            logger.info("AWS credentials retrieved", org_id=org.id, endpoint="/api/v1/clusters/create", method="POST")
         except Exception as e:
-            logger.error("Failed to get AWS credentials", user_id=user_id, error=str(e), endpoint="/api/v1/clusters/create", method="POST")
+            logger.error("Failed to get AWS credentials", org_id=org.id, error=str(e), endpoint="/api/v1/clusters/create", method="POST")
             return Response({"error": "Failed to get AWS credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
         # Get Azure credentials from local service
         try:
-            azure_credentials = azure_service.get_azure_credentials(user_id)
+            azure_credentials = azure_service.get_azure_credentials(org)
 
             # DEBUG: Log the organization and subscription details
             logger.debug("CLUSTER_CREATE - Retrieved Azure credentials",
-                        user_id=user_id,
+                        org_id=org.id,
                         azure_subscription_id=azure_credentials.get('azureSubscriptionId', 'N/A'),
                         azure_client_id=azure_credentials.get('azureClientId', 'N/A'),
                         operation="azure_credentials_retrieved",
                         endpoint="/api/v1/clusters/create",
                         method="POST")
-
         except Exception as e:
-            logger.error("Failed to get Azure credentials", user_id=user_id, error=str(e), endpoint="/api/v1/clusters/create", method="POST")
+            logger.error("Failed to get Azure credentials", org_id=org.id, error=str(e), endpoint="/api/v1/clusters/create", method="POST")
             return Response({"error": "Failed to get Azure credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-        env_vars = {"AWS_ACCESS_KEY_ID": aws_credentials['accessKeyId'],
-                    "AWS_SECRET_ACCESS_KEY": aws_credentials['secretAccessKey'],
-                    "AWS_SESSION_TOKEN": aws_credentials['sessionToken'],
-                    "AZURE_TENANT_ID": azure_credentials['azureTenantId'],
-                    "AZURE_CLIENT_ID": azure_credentials['azureClientId'],
-                    "AZURE_CLIENT_SECRET": azure_credentials['azureClientSecret'],
-                    "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
-                    # Pass logging configuration to subprocess
-                    "LOG_LEVEL": os.getenv('LOG_LEVEL', 'INFO'),
-                    "ADVISER_ENV": getattr(settings, 'ADVISER_ENV', 'dev'),
-                    }
+        env_vars = {
+            "AWS_ACCESS_KEY_ID": aws_credentials['accessKeyId'],
+            "AWS_SECRET_ACCESS_KEY": aws_credentials['secretAccessKey'],
+            "AWS_SESSION_TOKEN": aws_credentials['sessionToken'],
+            "AZURE_TENANT_ID": azure_credentials['azureTenantId'],
+            "AZURE_CLIENT_ID": azure_credentials['azureClientId'],
+            "AZURE_CLIENT_SECRET": azure_credentials['azureClientSecret'],
+            "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
+            # Pass logging configuration to subprocess
+            "LOG_LEVEL": os.getenv('LOG_LEVEL', 'INFO'),
+            "ADVISER_ENV": getattr(settings, 'ADVISER_ENV', 'dev'),
+        }
 
         # Pass LOG_FILE if set in parent process
         if os.getenv('LOG_FILE'):
@@ -175,10 +183,6 @@ class ClusterCreateView(APIView):
                     endpoint="/api/v1/clusters/create",
                     method="POST")
 
-        # Create cluster record in the local database
-        # Get instance_count or use default value of 1
-        instance_count = cluster_info.get('instance_count', 1)
-
         try:
             cluster = cluster_service.create_cluster(
                 user_id=user_id,
@@ -186,10 +190,11 @@ class ClusterCreateView(APIView):
                 instance_type=cluster_info['instance_type'],
                 region=cluster_info['region'],
                 setup=cluster_info['setup'],
-                work_dir=cluster_info['work_dir'],
-                instance_count=instance_count,
+                work_dir=cluster_info.get('work_dir', None),
+                stores=cluster_info.get('stores', None),
+                instance_count=cluster_info.get('instance_count', 1),
                 image_id=cluster_info.get('image_id', None),
-                short_name=cluster_info.get('short_name', None)
+                short_name=cluster_info.get('short_name', None),
             )
             logger.info("Cluster to be created", cluster=cluster, user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
             cluster_id = cluster['id']
@@ -228,28 +233,20 @@ class ClusterCreateView(APIView):
                 logger.info("Cluster status updated", cluster_id=cluster_id, new_status=new_status, user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
             except Exception as e:
                 logger.error("Failed to update cluster status", cluster_id=cluster_id, new_status=new_status, user_id=user_id, error=str(e), endpoint="/api/v1/clusters/create", method="POST")
-        def log_stream():
-            # Get instance_count or use default value of 1
-            instance_count = cluster_info.get('instance_count', 1)
-            # Get optional parameters
-            storage_size_gib = cluster_info.get('storage_size_gib', None)
-            image_id = cluster_info.get('image_id', None)
 
+        def log_stream():
             # Build command with optional parameters
             cmd = ["python3", "-u", "api/utils/cluster_create_worker.py",
-                    cluster_info["setup"], cluster_info["work_dir"],
-                    cluster_info["cloud"], cluster_info["instance_type"],
-                    cluster_info["region"], cluster_name, str(instance_count)]
-
-            # Add storage_size_gib if provided
-            if storage_size_gib is not None:
-                cmd.append(str(storage_size_gib))
-            else:
-                cmd.append("")  # Placeholder for storage_size_gib
-
-            # Add image_id if provided
-            if image_id is not None:
-                cmd.append(str(image_id))
+                    cluster_info["setup"],
+                    cluster_info["work_dir"],
+                    cluster_info["cloud"],
+                    cluster_info["instance_type"],
+                    cluster_info["region"],
+                    cluster_name,
+                    str(cluster_info.get("instance_count", 1)),
+                    str(cluster_info.get("storage_size_gib", "")),
+                    cluster_info.get("image_id", ""),
+            ]
 
             # DEBUG: Log final subprocess environment
             final_env = {**os.environ, **env_vars}

@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from drf_spectacular.utils import extend_schema_field, extend_schema_serializer
+from drf_spectacular.utils import extend_schema_serializer
 from ..utils.constants import AWS_REGIONS, AZURE_REGIONS, AWS_INSTANCE_TYPES, AZURE_INSTANCE_TYPES
 
 @extend_schema_serializer(
@@ -58,6 +58,11 @@ class ClusterCreateSerializer(serializers.Serializer):
         required=False,
         max_length=24,
         help_text="Short name for the cluster (max 24 UTF-8 characters). If not provided, a semi-random name will be generated."
+    )
+
+    stores = serializers.CharField(
+        required=False,
+        help_text="A list of Adviser Store names and Azure Blob Storage URLs"
     )
 
     def validate_cloud(self, value):

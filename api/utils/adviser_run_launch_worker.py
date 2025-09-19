@@ -1,6 +1,5 @@
 import sys
 import os
-import logging
 
 # Add the grandparent dir to sys.path
 grandparent_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -17,22 +16,20 @@ if not settings.configured:
 from private_skypilot.sky import Task, AWS, Azure, Resources, Storage, StorageMode, StoreType
 from private_skypilot.sky.execution import launch
 from private_skypilot.sky.core import tail_logs
-from api.utils.store_utils import add_store_with_retries
-import requests
 
 # Import Django services after django.setup()
 from api.services import job_service
+from api.utils.logger import get_structured_logger
+from api.utils.store_utils import add_store_with_retries, get_storage_mounts
 
 # Use structured logger instead of standard logging
-from api.utils.logger import get_structured_logger
 logger = get_structured_logger()
 
-# Debug: Log all Azure-related environment variables
 def log_azure_env_vars():
-    """Log all Azure and ARM environment variables for debugging"""
-    azure_env_vars = {}
+    """Log all Azure environment variables for debugging"""
+    azure_env_vars: dict[str, str] = {}
     for key, value in os.environ.items():
-        if key.startswith(('AZURE_', 'ARM_')):
+        if key.startswith('AZURE_'):
             # Mask sensitive values
             if any(sensitive in key.lower() for sensitive in ['secret', 'password', 'key', 'token']):
                 azure_env_vars[key] = '***MASKED***'
@@ -41,7 +38,6 @@ def log_azure_env_vars():
 
     if getattr(settings, 'ADVISER_ENV', 'dev') != 'prod':
         logger.debug("Azure environment variables", azure_env_vars=azure_env_vars, operation="environment_setup", service="worker")
-    return azure_env_vars
 
 # Force all SkyPilot output to go to stdout
 class StdoutWrapper:
@@ -64,9 +60,9 @@ terminate the cluster when the command completes. Output is streamed back to the
 """
 
 def parse_arguments():
-    if len(sys.argv) not in [13, 14]:
+    if len(sys.argv) != 14:
         logger.error("Invalid arguments provided", operation="argument_parsing", service="worker")
-        print("Usage: python adviser_run_worker.py <run_command> <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <mount> <bucket_name> <clean> <job_id> <force_new_cluster> [image_id]")
+        print("Usage: python adviser_run_worker.py <run_command> <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <mount> <bucket_name> <clean> <job_id> <force_new_cluster> <stores>")
         sys.exit(1)
 
     run_command = sys.argv[1]
@@ -78,27 +74,19 @@ def parse_arguments():
     cluster_name = sys.argv[7]
     mount = sys.argv[8]
     bucket_name = sys.argv[9]
-    clean = sys.argv[10]
+    clean = sys.argv[10].lower() == "true"
     job_id = sys.argv[11]
-    force_new_cluster = sys.argv[12]
+    force_new_cluster = sys.argv[12].lower() == "true"
+    stores = sys.argv[13].split(",") if sys.argv[13] != "" else None
 
-    # Optional image_id parameter
-    image_id = None
-    if len(sys.argv) == 14 and sys.argv[13] != "":
-        image_id = sys.argv[13]
+    return run_command, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster, stores
 
-    return run_command, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster, image_id
-
-run_command, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster, image_id = parse_arguments()
-clean = True if clean.lower() == "true" else False
-force_new_cluster = force_new_cluster.lower() == "true"
+run_command, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster, stores = parse_arguments()
 
 # Debug: Log Azure environment variables at startup (only in non-production)
 if getattr(settings, 'ADVISER_ENV', 'dev') != 'prod':
     logger.debug("Worker starting", cloud=cloud, cluster_name=cluster_name, operation="worker_startup", service="worker")
-    azure_env_vars = log_azure_env_vars()
-else:
-    azure_env_vars = {}
+    log_azure_env_vars()
 
 cloud_provider = AWS() if cloud.lower() == "aws" else Azure()
 storage_type = StoreType.S3 if cloud.lower() == "aws" else StoreType.AZURE
@@ -131,18 +119,20 @@ else:
     combined_setup = final_setup
 
 # Create environment variables dict for Azure credentials
-task_envs = {}
-if os.environ.get('AZURE_SUBSCRIPTION_ID'):
-    task_envs['AZURE_SUBSCRIPTION_ID'] = os.environ.get('AZURE_SUBSCRIPTION_ID')
-if os.environ.get('AZURE_CLIENT_ID'):
-    task_envs['AZURE_CLIENT_ID'] = os.environ.get('AZURE_CLIENT_ID')
-if os.environ.get('AZURE_CLIENT_SECRET'):
-    task_envs['AZURE_CLIENT_SECRET'] = os.environ.get('AZURE_CLIENT_SECRET')
-if os.environ.get('AZURE_TENANT_ID'):
-    task_envs['AZURE_TENANT_ID'] = os.environ.get('AZURE_TENANT_ID')
+task_envs: dict[str, str] = {}
+for env in ['AZURE_SUBSCRIPTION_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'AZURE_TENANT_ID']:
+    val = os.environ.get(env)
+    if val:
+        task_envs[env] = val
 
 task = Task(setup=combined_setup, run=final_run, workdir=workdir, envs=task_envs)
-ACCESS_TOKEN = os.environ.get("ACCESS_TOKEN", "")
+
+# Only set resources for new clusters, not existing ones
+if force_new_cluster:
+    _ = task.set_resources(Resources(cloud_provider, instance_type, region=region))
+
+if stores:
+    _ = task.update_storage_mounts(get_storage_mounts(stores))
 
 if bucket_name != "":
     # Use "output" as default if mount is empty, consistent with the view logic
@@ -150,9 +140,9 @@ if bucket_name != "":
 
     if getattr(settings, 'ADVISER_ENV', 'dev') != 'prod':
         logger.debug("About to create storage", bucket_name=bucket_name, storage_type=str(storage_type), region=region, operation="storage_creation", service="worker")
-        logger.debug("Azure env vars before storage creation", azure_env_vars=log_azure_env_vars(), operation="storage_creation", service="worker")
+        log_azure_env_vars()
 
-    storage = Storage(name=bucket_name, mode=StorageMode.MOUNT)
+    storage = Storage(name=bucket_name, persistent=False, mode=StorageMode.MOUNT)
     add_store_with_retries(storage, storage_type, region)
     if (cloud.lower() == "azure"):
             storage_account_name = storage.stores[StoreType.AZURE].storage_account_name
@@ -162,34 +152,7 @@ if bucket_name != "":
             except Exception as e:
                 logger.error("Failed to update job with Azure storage account", job_id=job_id, error=str(e), operation="storage_creation", service="worker")
                 raise Exception("Failed to update job with Azure storage account")
-    task.set_storage_mounts({
-            f'./{actual_mount}': storage
-            })
-
-# Only set resources for new clusters, not existing ones
-if force_new_cluster:
-    resource_kwargs = {
-        'cloud': cloud_provider,
-        'instance_type': instance_type,
-        'region': region
-    }
-
-    if image_id is not None:
-        resource_kwargs['image_id'] = image_id
-        logger.info("Using custom AMI for job", image_id=image_id, instance_type=instance_type, operation="resource_setup", service="worker")
-
-    task.set_resources(Resources(**resource_kwargs))
-
-# For existing clusters, clean mount directory on remote cluster first to prevent mount conflicts
-if not force_new_cluster and bucket_name != "":
-    actual_mount = mount if mount != "" else "output"
-    from private_skypilot.sky.execution import exec
-    cleanup_task = Task(run=f"rm -rf ~/sky_workdir/{actual_mount}", envs=task_envs)
-    # Don't set resources for cleanup task on existing clusters either
-    try:
-        exec(cleanup_task, cluster_name=cluster_name, stream_logs=False)
-    except Exception as e:
-        logger.warning("Failed to clean remote mount directory, continuing anyway", cluster_name=cluster_name, mount_path=f"~/sky_workdir/{actual_mount}", error=str(e), operation="cleanup", service="worker")
+    _ = task.update_storage_mounts({actual_mount: storage})
 
 # Launch the job with SkyPilot's built-in cleanup behavior
 job_id, handle = launch(task, cluster_name=cluster_name, down=clean, stream_logs=True, _quiet_optimizer=True)

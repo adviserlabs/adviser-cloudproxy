@@ -64,6 +64,7 @@ def copy_adviser_runner_binary(workdir_path: str) -> bool:
         logger.error("Unsupported architecture for adviser_runner binary", machine=machine, operation="copy_adviser_runner_binary")
         return False
 
+    arch = "amd64"
     logger.info("Mapped to binary architecture", arch=arch, operation="copy_adviser_runner_binary")
 
     # Construct path to adviser_runner binary
