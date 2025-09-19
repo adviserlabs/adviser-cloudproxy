@@ -1,7 +1,5 @@
-import os
-from datetime import datetime
 from django.utils import timezone
-from ..models import User, Cluster, Organization
+from ..models import User, Cluster
 from ..utils.name_generator import generate_name_from_id
 from ..utils.status_constants import validate_cluster_status
 
@@ -9,7 +7,7 @@ class ClusterService:
     def __init__(self):
         pass
 
-    def create_cluster(self, user_id, cloud, instance_type, region, setup, work_dir, status="PENDING", instance_count=1, image_id=None, short_name=None):
+    def create_cluster(self, user_id, cloud, instance_type, region, setup, work_dir, stores, status="PENDING", instance_count=1, image_id=None, short_name=None):
         """Create a new cluster in the database"""
         # Validate the status
         try:
@@ -36,7 +34,8 @@ class ClusterService:
                 image_id=image_id,
                 short_name='',  # Will be updated below
                 created_at=timezone.now(),
-                deleted_at=None
+                deleted_at=None,
+                stores=stores,
             )
 
             # Generate short_name from cluster ID if not provided
@@ -49,7 +48,7 @@ class ClusterService:
             cluster.save()
 
             # Convert to dict for easier serialization
-            cluster_dict = {
+            return {
                 "id": cluster.id,
                 "name": cluster.name,
                 "cloud": cluster.cloud,
@@ -64,11 +63,9 @@ class ClusterService:
                 "image_id": cluster.image_id,
                 "short_name": cluster.short_name,
                 "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
-                "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
+                "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None,
+                "stores": cluster.stores,
             }
-
-            return cluster_dict
-
         except User.DoesNotExist:
             raise Exception("User not found")
         except Exception as e:
@@ -134,7 +131,7 @@ class ClusterService:
             raise Exception(f"Error getting cluster: {str(e)}")
 
         # Convert to dict for easier serialization
-        cluster_dict = {
+        return {
             "id": cluster.id,
             "name": cluster.name,
             "cloud": cluster.cloud,
@@ -148,10 +145,9 @@ class ClusterService:
             "instance_count": cluster.instance_count,
             "image_id": cluster.image_id,
             "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
-            "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
+            "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None,
+            "stores": cluster.stores,
         }
-
-        return cluster_dict
 
     def get_clusters_for_user(self, user_id, include_deleted=False):
         """Get all clusters for a specific user"""
@@ -177,7 +173,8 @@ class ClusterService:
                     "image_id": cluster.image_id,
                     "short_name": cluster.short_name,
                     "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
-                    "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
+                    "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None,
+                    "stores": cluster.stores,
                 }
                 cluster_list.append(cluster_dict)
 
@@ -221,7 +218,8 @@ class ClusterService:
                     "image_id": cluster.image_id,
                     "short_name": cluster.short_name,
                     "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
-                    "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
+                    "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None,
+                    "stores": cluster.stores,
                 }
                 cluster_list.append(cluster_dict)
 
@@ -276,7 +274,8 @@ class ClusterService:
                     "image_id": cluster.image_id,
                     "short_name": cluster.short_name,
                     "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
-                    "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
+                    "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None,
+                    "stores": cluster.stores,
                 }
                 cluster_list.append(cluster_dict)
 
@@ -307,7 +306,7 @@ class ClusterService:
             cluster.save()
 
             # Convert to dict for easier serialization
-            cluster_dict = {
+            return {
                 "id": cluster.id,
                 "name": cluster.name,
                 "cloud": cluster.cloud,
@@ -322,15 +321,14 @@ class ClusterService:
                 "image_id": cluster.image_id,
                 "short_name": cluster.short_name,
                 "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
-                "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
+                "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None,
+                "stores": cluster.stores,
             }
-
-            return cluster_dict
 
         except Exception as e:
             raise Exception(f"Error allocating cluster: {str(e)}")
 
-    def allocate_cluster_atomically(self, user_id, cloud, region, instance_type):
+    def allocate_cluster_atomically(self, user_id, cloud, region, instance_type, stores):
         """
         Atomically find and lock a READY cluster that matches the specified criteria.
 
@@ -342,6 +340,7 @@ class ClusterService:
             cloud: Cloud provider (e.g., 'aws', 'azure')
             region: Cloud region
             instance_type: Instance type specification
+            stores: Adviser Stores and Cloud Storage URLs
 
         Returns:
             dict: Cluster information if found and successfully allocated, None otherwise
@@ -360,7 +359,8 @@ class ClusterService:
                     status='READY',
                     cloud=cloud,
                     region=region,
-                    instance_type=instance_type
+                    instance_type=instance_type,
+                    stores=stores,
                 ).order_by('-created_at').first()
 
                 if not cluster:
@@ -371,7 +371,7 @@ class ClusterService:
                 cluster.save()
 
                 # Convert to dict for easier serialization
-                cluster_dict = {
+                return {
                     "id": cluster.id,
                     "name": cluster.name,
                     "cloud": cluster.cloud,
@@ -386,26 +386,21 @@ class ClusterService:
                     "image_id": cluster.image_id,
                     "short_name": cluster.short_name,
                     "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
-                    "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
+                    "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None,
+                    "stores": cluster.stores,
                 }
-
-                return cluster_dict
 
         except Exception as e:
             raise Exception(f"Error atomically allocating cluster: {str(e)}")
 
-    def get_cluster_by_id_for_org(self, cluster_id, user_id):
+    def get_cluster_by_id_for_org(self, cluster_id, org_id):
         """Get cluster by ID if it belongs to the user's organization"""
         try:
-            # Get user's org_id using Django ORM
-            user = User.objects.select_related('org').get(id=user_id)
-            org_id = user.org.id
-
             # Get cluster by ID and org_id using Django ORM
             cluster = Cluster.objects.get(id=cluster_id, org_id=org_id)
 
             # Convert to dict for easier serialization
-            cluster_dict = {
+            return {
                 "id": cluster.id,
                 "name": cluster.name,
                 "cloud": cluster.cloud,
@@ -420,13 +415,10 @@ class ClusterService:
                 "image_id": cluster.image_id,
                 "short_name": cluster.short_name,
                 "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
-                "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None
+                "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None,
+                "stores": cluster.stores,
             }
 
-            return cluster_dict
-
-        except User.DoesNotExist:
-            raise Exception("User not found")
         except Cluster.DoesNotExist:
             raise Exception(f"Cluster not found with ID: {cluster_id}")
         except Exception as e:

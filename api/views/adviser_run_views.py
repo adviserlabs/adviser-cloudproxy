@@ -19,6 +19,7 @@ from django.core.files.base import ContentFile
 from ..services import aws_service, azure_service, cluster_service, job_service
 from ..utils import get_user_id_from_request
 from django.conf import settings
+from ..models import User
 
 
 class AdviserRunView(APIView):
@@ -62,6 +63,14 @@ class AdviserRunView(APIView):
         logger.info("Job run info received", job_run_info=job_run_info, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
         logger.info("Raw request data", request_data=request.data, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")  # Debug what client is sending
 
+        # Get the user's organization from the database using Django ORM
+        try:
+            user = User.objects.select_related('org').get(id=user_id)
+            org = user.org
+        except User.DoesNotExist:
+            logger.error("User not found", user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+            return Response({"error": "User not found"}, status=status.HTTP_404_NOT_FOUND)
+
         # Determine cloud provider early to fetch appropriate credentials
         cloud_provider = None
         cluster_info = None
@@ -74,15 +83,11 @@ class AdviserRunView(APIView):
 
                 # Override any client-provided cluster configuration when using existing cluster
                 overridden_fields = []
-                if 'cloud' in job_run_info and job_run_info['cloud'] != cloud_provider:
-                    overridden_fields.append(f"cloud: '{job_run_info['cloud']}' → '{cloud_provider}'")
-                    job_run_info['cloud'] = cloud_provider
-                if 'region' in job_run_info and job_run_info['region'] != cluster_info['region']:
-                    overridden_fields.append(f"region: '{job_run_info['region']}' → '{cluster_info['region']}'")
-                    job_run_info['region'] = cluster_info['region']
-                if 'instance_type' in job_run_info and job_run_info['instance_type'] != cluster_info['instance_type']:
-                    overridden_fields.append(f"instance_type: '{job_run_info['instance_type']}' → '{cluster_info['instance_type']}'")
-                    job_run_info['instance_type'] = cluster_info['instance_type']
+                for field in ['cloud', 'region', 'instance_type', 'stores']:
+                    if field in job_run_info and job_run_info[field] != cluster_info[field]:
+                        overridden_fields.append(f"{field}: '{job_run_info[field]}' → '{cluster_info[field]}'")
+                        job_run_info[field] = cluster_info[field]
+
                 # Note: instance_count is not stored in cluster table, so we'll ignore any client-provided value
                 if 'instance_count' in job_run_info:
                     overridden_fields.append(f"instance_count: ignoring client value '{job_run_info['instance_count']}'")
@@ -99,28 +104,6 @@ class AdviserRunView(APIView):
             cloud_provider = job_run_info.get('cloud')
             logger.info("Creating new cluster with cloud provider", cloud_provider=cloud_provider, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
 
-        # Get credentials based on cloud provider
-        aws_credentials = None
-        azure_credentials = None
-
-        if cloud_provider == 'aws':
-            try:
-                aws_credentials = aws_service.get_aws_credentials(user_id)
-                logger.info("AWS credentials retrieved", cloud_provider=cloud_provider, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
-            except Exception as e:
-                logger.error("Failed to get AWS credentials", error=str(e), user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
-                return Response({"error": "Failed to get AWS credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        elif cloud_provider == 'azure':
-            try:
-                azure_credentials = azure_service.get_azure_credentials(user_id)
-                logger.info("Azure credentials retrieved", cloud_provider=cloud_provider, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
-            except Exception as e:
-                logger.error("Failed to get Azure credentials", error=str(e), user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
-                return Response({"error": "Failed to get Azure credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        else:
-            logger.error("Unsupported cloud provider", cloud_provider=cloud_provider, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
-            return Response({"error": "Unsupported cloud provider", "cloud_provider": cloud_provider}, status=status.HTTP_400_BAD_REQUEST)
-
         # Set environment variables based on cloud provider
         env_vars = {
             "ACCESS_TOKEN": str(request.auth),
@@ -136,25 +119,39 @@ class AdviserRunView(APIView):
         if os.getenv('LOG_FILE'):
             env_vars["LOG_FILE"] = os.getenv('LOG_FILE')
 
-        if cloud_provider == 'aws' and aws_credentials:
-            env_vars.update({
-                "AWS_ACCESS_KEY_ID": aws_credentials['accessKeyId'],
-                "AWS_SECRET_ACCESS_KEY": aws_credentials['secretAccessKey'],
-                "AWS_SESSION_TOKEN": aws_credentials['sessionToken'],
-            })
-        elif cloud_provider == 'azure' and azure_credentials:
-            env_vars.update({
-                "AZURE_TENANT_ID": azure_credentials['azureTenantId'],
-                "AZURE_CLIENT_ID": azure_credentials['azureClientId'],
-                "AZURE_CLIENT_SECRET": azure_credentials['azureClientSecret'],
-                "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
-                "AZURE_AUTH_METHOD": "service_principal",  # Force service principal auth
-                "AZURE_STORAGE_ACCOUNT": azure_credentials.get('storageAccount', ''),
-                "ARM_TENANT_ID": azure_credentials['azureTenantId'],  # Alternative env var names
-                "ARM_CLIENT_ID": azure_credentials['azureClientId'],
-                "ARM_CLIENT_SECRET": azure_credentials['azureClientSecret'],
-                "ARM_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
-            })
+        # Get credentials based on cloud provider of cluster and storage
+        aws_credentials = None
+        azure_credentials = None
+
+        if cloud_provider == "aws":
+            try:
+                aws_credentials = aws_service.get_aws_credentials(org)
+                env_vars.update({
+                    "AWS_ACCESS_KEY_ID": aws_credentials['accessKeyId'],
+                    "AWS_SECRET_ACCESS_KEY": aws_credentials['secretAccessKey'],
+                    "AWS_SESSION_TOKEN": aws_credentials['sessionToken'],
+                })
+                logger.info("AWS credentials retrieved", cloud_provider=cloud_provider, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+            except Exception as e:
+                logger.error("Failed to get AWS credentials", error=str(e), user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                return Response({"error": "Failed to get AWS credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        if cloud_provider == "azure" or cluster_info and cluster_info["stores"] != "":
+            try:
+                azure_credentials = azure_service.get_azure_credentials(org)
+                env_vars.update({
+                    "AZURE_TENANT_ID": azure_credentials['azureTenantId'],
+                    "AZURE_CLIENT_ID": azure_credentials['azureClientId'],
+                    "AZURE_CLIENT_SECRET": azure_credentials['azureClientSecret'],
+                    "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
+                    "AZURE_AUTH_METHOD": "service_principal",  # Force service principal auth
+                    "AZURE_STORAGE_ACCOUNT": azure_credentials.get('storageAccount', ''),
+                })
+                logger.info("Azure credentials retrieved", cloud_provider=cloud_provider, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+            except Exception as e:
+                logger.error("Failed to get Azure credentials", error=str(e), user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                return Response({"error": "Failed to get Azure credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
         def create_worker_stream(worker_cmd, job_id, cluster_id, is_new_cluster=False):
             """Create a streaming response for worker execution with retry logic and status tracking"""
             import time
@@ -166,7 +163,7 @@ class AdviserRunView(APIView):
 
                 while retry_count <= max_retries:
                     try:
-                        logger.info("Starting worker process", attempt=retry_count + 1, max_attempts=max_retries + 1, job_id=job_id, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+                        logger.info("Starting worker process", worker_cmd=worker_cmd, attempt=retry_count + 1, max_attempts=max_retries + 1, job_id=job_id, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
 
                         process = subprocess.Popen(
                             worker_cmd,
@@ -365,7 +362,8 @@ class AdviserRunView(APIView):
                     user_id=user_id,
                     cloud=job_run_info['cloud'],
                     region=job_run_info['region'],
-                    instance_type=job_run_info['instance_type']
+                    instance_type=job_run_info['instance_type'],
+                    stores=job_run_info['stores']
                 )
 
                 if suitable_cluster:
@@ -402,7 +400,8 @@ class AdviserRunView(APIView):
                     region=job_run_info['region'],
                     setup=job_run_info['setup'],
                     work_dir=job_run_info['work_dir'],
-                    status="INUSE"  # Set status to INUSE
+                    stores=job_run_info['stores'],
+                    status="INUSE",  # Set status to INUSE
                 )
                 logger.info("Cluster to be created", cluster_info=cluster_info, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
                 cluster_name = cluster_info['name']
@@ -508,12 +507,20 @@ class AdviserRunView(APIView):
 
             # Stream output from unified worker (force new cluster)
             launch_worker_cmd = ["python3", "-u", "api/utils/adviser_run_launch_worker.py",
-                    modified_run, modified_setup,
+                    modified_run,
+                    modified_setup,
                     job_run_info["work_dir"],
-                    cluster_info["cloud"], cluster_info["instance_type"],
-                    cluster_info["region"], cluster_info["name"],
-                    skypilot_mount_dir, bucket_name,
-                    "true", str(job_id), "true"]
+                    cluster_info["cloud"],
+                    cluster_info["instance_type"],
+                    cluster_info["region"],
+                    cluster_info["name"],
+                    skypilot_mount_dir,
+                    bucket_name,
+                    "true",
+                    str(job_id),
+                    "true",
+                    cluster_info["stores"] or "",
+            ]
 
             # Add image_id if provided for new cluster creation
             if job_run_info.get('image_id'):
@@ -674,14 +681,22 @@ class AdviserRunView(APIView):
             setup_and_run_cmd = f"( {job_run_info['setup']} ); ( {symlink_setup} ) ; ( {wrapped_user_command} ); {cleanup_run}"
         else:
             setup_and_run_cmd = f"( {symlink_setup} ) ; ( {wrapped_user_command} ); {cleanup_run}"
-        unified_worker_cmd = ["python3", "-u", "api/utils/adviser_run_launch_worker.py",
-                setup_and_run_cmd, "", job_run_info["work_dir"],
-                cluster_info["cloud"], cluster_info["instance_type"],
-                cluster_info["region"], cluster_info["name"],
-                skypilot_mount_dir, bucket_name,
-                "false", str(job_id), "false"]
 
-        # Note: image_id is not passed for existing clusters since the cluster's image is already determined
+        unified_worker_cmd = ["python3", "-u", "api/utils/adviser_run_launch_worker.py",
+                setup_and_run_cmd,
+                "",
+                job_run_info["work_dir"],
+                cluster_info["cloud"],
+                cluster_info["instance_type"],
+                cluster_info["region"],
+                cluster_info["name"],
+                skypilot_mount_dir,
+                bucket_name,
+                "false",
+                str(job_id),
+                "false",
+                cluster_info["stores"] or "",
+        ]
 
         # Add headers to prevent premature timeout
         try:

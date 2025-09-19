@@ -16,7 +16,6 @@ if not settings.configured:
 # Now we can safely import Django-dependent modules
 from private_skypilot.sky import Task, AWS, Azure, Resources, launch
 from private_skypilot.sky.core import status
-from private_skypilot.sky.utils.status_lib import ClusterStatus
 from api.utils.logger import get_structured_logger
 
 # Initialize structured logger
@@ -25,10 +24,24 @@ logger = get_structured_logger()
 # Check if DEBUG logging is enabled via Django settings
 DEBUG_ENABLED = settings.DEBUG
 
+def log_azure_env_vars():
+    """Log all Azure environment variables for debugging"""
+    azure_env_vars: dict[str, str] = {}
+    for key, value in os.environ.items():
+        if key.startswith('AZURE_'):
+            # Mask sensitive values
+            if any(sensitive in key.lower() for sensitive in ['secret', 'password', 'key', 'token']):
+                azure_env_vars[key] = '***MASKED***'
+            else:
+                azure_env_vars[key] = value
+
+    if getattr(settings, 'ADVISER_ENV', 'dev') != 'prod':
+        logger.debug("Azure environment variables", azure_env_vars=azure_env_vars, operation="environment_setup", service="worker")
+
 def parse_arguments():
-    if len(sys.argv) < 8 or len(sys.argv) > 10:
+    if len(sys.argv) != 10:
         logger.error("Invalid arguments provided", operation="argument_parsing", service="cluster_worker")
-        print("Usage: python cluster_create_worker.py <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <instance_count> [storage_size] [image_id]")
+        print("Usage: python cluster_create_worker.py <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <instance_count> <storage_size> <image_id>")
         sys.exit(1)
 
     setup_command = sys.argv[1]
@@ -38,16 +51,8 @@ def parse_arguments():
     region = sys.argv[5]
     cluster_name = sys.argv[6]
     instance_count = int(sys.argv[7])
-
-    # Optional storage_size_gib parameter
-    storage_size_gib = None
-    if len(sys.argv) >= 9 and sys.argv[8] != "":
-        storage_size_gib = int(sys.argv[8])
-
-    # Optional image_id parameter
-    image_id = None
-    if len(sys.argv) == 10 and sys.argv[9] != "":
-        image_id = sys.argv[9]
+    storage_size_gib = int(sys.argv[8]) if sys.argv[8] != "" else None
+    image_id = sys.argv[9] if sys.argv[9] != "" else None
 
     return setup_command, workdir, cloud, instance_type, region, cluster_name, instance_count, storage_size_gib, image_id
 
@@ -173,19 +178,15 @@ setup_command, workdir, cloud, instance_type, region, cluster_name, instance_cou
 logger.info("Cluster creation parameters", setup_command=setup_command, workdir=workdir, cloud=cloud, instance_type=instance_type, region=region, cluster_name=cluster_name, instance_count=instance_count, storage_size_gib=storage_size_gib, image_id=image_id, operation="cluster_creation_start", service="cluster_worker")
 cloud = AWS() if cloud.lower() == "aws" else Azure()
 
-# skypilot uses "num_nodes" for instance count
 # Create environment variables dict for Azure credentials
-task_envs = {}
-if os.environ.get('AZURE_SUBSCRIPTION_ID'):
-    task_envs['AZURE_SUBSCRIPTION_ID'] = os.environ.get('AZURE_SUBSCRIPTION_ID')
-if os.environ.get('AZURE_CLIENT_ID'):
-    task_envs['AZURE_CLIENT_ID'] = os.environ.get('AZURE_CLIENT_ID')
-if os.environ.get('AZURE_CLIENT_SECRET'):
-    task_envs['AZURE_CLIENT_SECRET'] = os.environ.get('AZURE_CLIENT_SECRET')
-if os.environ.get('AZURE_TENANT_ID'):
-    task_envs['AZURE_TENANT_ID'] = os.environ.get('AZURE_TENANT_ID')
+task_envs: dict[str, str] = {}
+for env in ['AZURE_SUBSCRIPTION_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'AZURE_TENANT_ID']:
+    val = os.environ.get(env)
+    if val:
+        task_envs[env] = val
 
-# Note: Task created with Azure environment variables from database
+if getattr(settings, 'ADVISER_ENV', 'dev') != 'prod':
+    log_azure_env_vars()
 
 task = Task(setup=setup_command, workdir=workdir, num_nodes=instance_count, envs=task_envs)
 

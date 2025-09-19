@@ -12,6 +12,7 @@ from ..services import aws_service, azure_service, cluster_service, job_service
 from ..utils import get_user_id_from_request
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 from drf_spectacular.types import OpenApiTypes
+from ..models import User
 
 
 class ClusterDeleteView(APIView):
@@ -40,34 +41,45 @@ class ClusterDeleteView(APIView):
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         logger = get_structured_logger()
+
+        user_id = get_user_id_from_request(request)
+
+        # Get the user's organization from the database using Django ORM
+        try:
+            user = User.objects.select_related('org').get(id=user_id)
+            org = user.org
+        except User.DoesNotExist:
+            logger.error("User not found", user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
+            return Response({"error": "User not found"}, status=status.HTTP_404_NOT_FOUND)
+
         # Get AWS credentials from local service
         try:
-            user_id = get_user_id_from_request(request)
-            aws_credentials = aws_service.get_aws_credentials(user_id)
-            logger.info("AWS credentials retrieved", cluster_id=cluster_id, user_id=user_id, endpoint="/api/v1/clusters/{cluster_id}", method="DELETE")
+            aws_credentials = aws_service.get_aws_credentials(org)
+            logger.info("AWS credentials retrieved", cluster_id=cluster_id, org_id=org.id, endpoint="/api/v1/clusters/{cluster_id}", method="DELETE")
         except Exception as e:
-            logger.error("Failed to get AWS credentials", cluster_id=cluster_id, user_id=user_id, error=str(e), endpoint="/api/v1/clusters/{cluster_id}", method="DELETE")
+            logger.error("Failed to get AWS credentials", cluster_id=cluster_id, org_id=org.id, error=str(e), endpoint="/api/v1/clusters/{cluster_id}", method="DELETE")
             return Response(status=status.HTTP_404_NOT_FOUND)
 
         # Get Azure credentials from local service
         try:
-            azure_credentials = azure_service.get_azure_credentials(user_id)
+            azure_credentials = azure_service.get_azure_credentials(org)
         except Exception as e:
-            logger.error("Failed to get Azure credentials", cluster_id=cluster_id, user_id=user_id, error=str(e), endpoint="/api/v1/clusters/{cluster_id}", method="DELETE")
+            logger.error("Failed to get Azure credentials", cluster_id=cluster_id, org_id=org.id, error=str(e), endpoint="/api/v1/clusters/{cluster_id}", method="DELETE")
             return Response({"error": "Failed to get Azure credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-        env_vars = {"AWS_ACCESS_KEY_ID": aws_credentials['accessKeyId'],
-                    "AWS_SECRET_ACCESS_KEY": aws_credentials['secretAccessKey'],
-                    "AWS_SESSION_TOKEN": aws_credentials['sessionToken'],
-                    "AZURE_TENANT_ID": azure_credentials['azureTenantId'],
-                    "AZURE_CLIENT_ID": azure_credentials['azureClientId'],
-                    "AZURE_CLIENT_SECRET": azure_credentials['azureClientSecret'],
-                    "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
-                    }
+        env_vars = {
+            "AWS_ACCESS_KEY_ID": aws_credentials['accessKeyId'],
+            "AWS_SECRET_ACCESS_KEY": aws_credentials['secretAccessKey'],
+            "AWS_SESSION_TOKEN": aws_credentials['sessionToken'],
+            "AZURE_TENANT_ID": azure_credentials['azureTenantId'],
+            "AZURE_CLIENT_ID": azure_credentials['azureClientId'],
+            "AZURE_CLIENT_SECRET": azure_credentials['azureClientSecret'],
+            "AZURE_SUBSCRIPTION_ID": azure_credentials['azureSubscriptionId'],
+        }
 
         # Get cluster info from local database (organization-level access)
         try:
-            cluster_info = cluster_service.get_cluster_by_id_for_org(cluster_id, user_id)
+            cluster_info = cluster_service.get_cluster_by_id_for_org(cluster_id, org.id)
             logger.info("Cluster info retrieved", cluster_id=cluster_id, cluster_name=cluster_info.get('name'), user_id=user_id, endpoint="/api/v1/clusters/{cluster_id}", method="DELETE")
         except Exception as e:
             logger.error("Failed to get cluster info", cluster_id=cluster_id, user_id=user_id, error=str(e), endpoint="/api/v1/clusters/{cluster_id}", method="DELETE")

@@ -1,7 +1,10 @@
 import time
-from .logger import get_structured_logger
 
-def add_store_with_retries(storage, storage_type, region=None):
+from .logger import get_structured_logger
+from private_skypilot.sky import Storage, StoreType
+
+
+def add_store_with_retries(storage, storage_type, region):
     logger = get_structured_logger()
     max_retry = 7
     base_wait_time = 2  # Initial wait time in seconds
@@ -80,8 +83,6 @@ def add_store_with_retries(storage, storage_type, region=None):
 
                                     # Monkey patch the assign_storage_account_iam_role function to skip role assignment
                                     # since service principals should already have the necessary permissions
-                                    original_assign_role = sky_azure.assign_storage_account_iam_role
-
                                     def patched_assign_role(*args, **kwargs):
                                         logger.info("Skipping storage account IAM role assignment for service principal authentication", operation="azure_role_assignment", service="azure")
                                         logger.debug("assign_storage_account_iam_role called", operation="azure_role_assignment", service="azure", args=str(args), kwargs=str(kwargs))
@@ -140,3 +141,10 @@ def add_store_with_retries(storage, storage_type, region=None):
             else:
                 logger.error("Max retries reached for storage add_store", operation="storage_add_store", service="storage", max_retries=max_retry)
                 raise e  # Re-raise the last exception
+
+def get_storage_mounts(stores: list[str]) -> dict[str, Storage]:
+    storage_mounts: dict[str, Storage] = {}
+    for store in stores:
+        container = store.split("/")[-1]
+        storage_mounts[container] = Storage(source=store, persistent=False)
+    return storage_mounts

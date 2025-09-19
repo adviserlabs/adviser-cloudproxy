@@ -29,6 +29,7 @@ git submodule update --init --remote private_skypilot
 # Set up Django
 uv venv
 source .venv/bin/activate
+uv pip install -r pyproject.toml
 
 # Set up SkyPilot - MAKE SURE IN THE VENV if you came here from the future!
 (

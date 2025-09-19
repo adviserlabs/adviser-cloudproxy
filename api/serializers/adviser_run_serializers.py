@@ -57,6 +57,11 @@ class AdviserRunSerializer(serializers.Serializer):
         help_text="Custom AMI ID for ARM64 instances (e.g., ami-12345678). If not specified, Skypilot will auto-select x86_64 AMI. Only used when creating new clusters."
     )
 
+    stores = serializers.CharField(
+        required=False,
+        help_text="A comma-delimited list of Adviser Store names and Azure Blob Storage URLs"
+    )
+
     def validate_cloud(self, value):
         if value.lower() not in ["aws", "azure"]:
             raise serializers.ValidationError("Sorry, we only support AWS and Azure for now.")
@@ -81,6 +86,7 @@ class AdviserRunSerializer(serializers.Serializer):
                 )
 
         return attrs
+
     def validate_zip_file(self, value):
         if value is not None and not value.name.endswith('.zip'):
             raise serializers.ValidationError("Only .zip files are allowed.")
