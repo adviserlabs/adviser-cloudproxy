@@ -150,7 +150,7 @@ if stores:
 
 # Environment variables for creating an Azure cluster
 envs: dict[str, str] = {}
-if cloud_provider == Azure():
+if cloud.lower() == "azure":
     for env in ['AZURE_SUBSCRIPTION_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'AZURE_TENANT_ID']:
         val = os.environ.get(env)
         if val:

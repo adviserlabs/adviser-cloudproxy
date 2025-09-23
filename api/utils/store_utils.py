@@ -144,6 +144,9 @@ def add_store_with_retries(storage, storage_type, region):
                 raise e  # Re-raise the last exception
 
 def lookup_stores(org_id: str, comma_delimited_stores: str) -> str:
+    if not comma_delimited_stores:
+        return ""
+
     stores = comma_delimited_stores.split(',')
     for i, store in enumerate(stores):
         if store.startswith("https://"):

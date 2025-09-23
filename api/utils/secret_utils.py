@@ -18,7 +18,7 @@ def put_secret(key: str, value: str):
         client().create_secret(Name=key, SecretString=value)
 
 def delete_secret(key: str):
-    client().delete_secret(SecretId=key)
+    client().delete_secret(SecretId=key, ForceDeleteWithoutRecovery=True)
 
 def client():
     session = boto3.session.Session()
