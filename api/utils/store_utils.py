@@ -1,7 +1,8 @@
 import time
 
+from ..models import Store
+from ..utils.secret_utils import azure_client_secret_key, get_secret
 from .logger import get_structured_logger
-from private_skypilot.sky import Storage, StoreType
 
 
 def add_store_with_retries(storage, storage_type, region):
@@ -142,9 +143,23 @@ def add_store_with_retries(storage, storage_type, region):
                 logger.error("Max retries reached for storage add_store", operation="storage_add_store", service="storage", max_retries=max_retry)
                 raise e  # Re-raise the last exception
 
-def get_storage_mounts(stores: list[str]) -> dict[str, Storage]:
-    storage_mounts: dict[str, Storage] = {}
-    for store in stores:
-        container = store.split("/")[-1]
-        storage_mounts[container] = Storage(source=store, persistent=False)
-    return storage_mounts
+def lookup_stores(org_id: str, comma_delimited_stores: str) -> str:
+    stores = comma_delimited_stores.split(',')
+    for i, store in enumerate(stores):
+        if store.startswith("https://"):
+            continue
+
+        store_name = store
+        try:
+            store = Store.objects.get(org_id=org_id, name=store_name)
+            if store.azure_client_id and store.azure_tenant_id:
+                azure_client_secret = get_secret(azure_client_secret_key(org_id, store_name))
+                stores[i] = f"AZURE_CLIENT_ID={store.azure_client_id} AZURE_CLIENT_SECRET={azure_client_secret} AZURE_TENANT_ID={store.azure_tenant_id} {store.url}"
+            else:
+                stores[i] = store.url
+        except Store.DoesNotExist:
+            raise Exception(f"Could not find store {store}")
+
+        stores[i] = f"PWD={store_name} {stores[i]}"
+
+    return ",".join(stores)

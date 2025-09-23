@@ -9,6 +9,7 @@ from ..models import Store
 from ..serializers.store_serializer import StorePostSerializer, StoreResponseSerializer, StorePatchSerializer, StoreListResponseSerializer
 from ..utils import get_org_id_from_request
 from ..utils.logger import get_structured_logger
+from ..utils.secret_utils import azure_client_secret_key, delete_secret, get_secret, put_secret
 
 logger = get_structured_logger()
 
@@ -33,18 +34,19 @@ class StoreView(APIView):
             # Get all stores for this organization
             stores = Store.objects.filter(org_id=org_id).order_by('name')
 
-            # Serialize the stores
-            store_data = [{'name': store.name, 'url': store.url} for store in stores]
-
             logger.info("Stores listed",
-                       store_count=len(store_data),
+                       store_count=len(stores),
                        org_id=org_id,
                        method="GET",
                        endpoint="/api/v1/store")
 
-            response_data = {'stores': store_data}
-            response_serializer = StoreListResponseSerializer(response_data)
+            # Serialize the stores
+            stores = [vars(store) for store in stores]
+            for i in range(len(stores)):
+                del stores[i]['org_id']
+            response_data = {'stores': stores}
 
+            response_serializer = StoreListResponseSerializer(response_data)
             return Response(response_serializer.data, status=status.HTTP_200_OK)
 
         except Exception as e:
@@ -53,7 +55,7 @@ class StoreView(APIView):
                         method="GET",
                         endpoint="/api/v1/store")
             return Response(
-                {'error': f'Internal server error: {str(e)}'},
+                {'error': 'Internal server error'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -67,7 +69,6 @@ class StoreView(APIView):
             500: OpenApiResponse(description="Internal server error"),
         }
     )
-
     def post(self, request):
         """Store a name and URL pair."""
         try:
@@ -78,33 +79,42 @@ class StoreView(APIView):
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
+            # If name is not provided, use the container name
+            name = serializer.validated_data.get('name', serializer.validated_data['url'].split('/')[-1])
+
             store = None
             try:
+                org_id = get_org_id_from_request(request)
                 store = Store.objects.create(
-                    name=serializer.validated_data['name'],
+                    name=name,
                     url=serializer.validated_data['url'],
-                    org_id=get_org_id_from_request(request)
+                    org_id=org_id,
+                    azure_client_id=serializer.validated_data.get('azure_client_id', None),
+                    azure_tenant_id=serializer.validated_data.get('azure_tenant_id', None),
                 )
             except IntegrityError:
                 return Response(
-                    {'error': 'A store already exists with this name.'},
+                    {"error": f"Store {name} already exists."},
                     status=status.HTTP_409_CONFLICT
                 )
 
-            logger.info("",
+            azure_client_secret = serializer.validated_data.get('azure_client_secret', None)
+            if azure_client_secret:
+                put_secret(azure_client_secret_key(org_id, name), azure_client_secret)
+
+            logger.info("Store created",
                        name=store.name,
                        url=store.url,
                        org_id=store.org_id,
+                       azure_client_id=store.azure_client_id,
+                       azure_tenant_id=store.azure_tenant_id,
                        method="POST",
                        endpoint="/api/v1/store")
 
-            response_data = {
-                'name': store.name,
-                'url': store.url
-            }
+            response_data = vars(store)
+            del response_data['org_id']
 
             response_serializer = StoreResponseSerializer(response_data)
-
             return Response(response_serializer.data, status=status.HTTP_200_OK)
 
         except Exception as e:
@@ -113,7 +123,7 @@ class StoreView(APIView):
                         method="POST",
                         endpoint="/api/v1/store")
             return Response(
-                {'error': f'Internal server error: {str(e)}'},
+                {"error": "Internal server error"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -131,8 +141,8 @@ class StoreView(APIView):
         """Update a store's URL by name."""
         try:
             # Get name from query parameter
-            store_name = request.query_params.get('name')
-            if not store_name:
+            name = request.query_params.get('name')
+            if not name:
                 return Response(
                     {'error': 'Name query parameter is required.'},
                     status=status.HTTP_400_BAD_REQUEST
@@ -150,28 +160,47 @@ class StoreView(APIView):
 
             # Find the store by name and org_id
             try:
-                store = Store.objects.get(name=store_name, org_id=org_id)
+                store = Store.objects.get(name=name, org_id=org_id)
             except Store.DoesNotExist:
                 return Response(
-                    {'error': f'Store with name "{store_name}" not found.'},
+                    {'error': f'Store with name "{name}" not found.'},
                     status=status.HTTP_404_NOT_FOUND
                 )
 
-            # Update the URL
-            store.url = serializer.validated_data['url']
+            store.url = serializer.validated_data.get('url', store.url)
+            store.azure_client_id = serializer.validated_data.get('azure_client_id', store.azure_client_id)
+            store.azure_tenant_id = serializer.validated_data.get('azure_tenant_id', store.azure_tenant_id)
+
+            try:
+                azure_client_secret = get_secret(azure_client_secret_key(org_id, store.name))
+            except Exception:
+                azure_client_secret = None
+
+            azure_client_secret = serializer.validated_data.get('azure_client_secret', azure_client_secret)
+
+            azure_values = [store.azure_client_id, store.azure_tenant_id, azure_client_secret]
+            if any(azure_values) and not all(azure_values):
+                    return Response(
+                        {'error': 'All Azure fields must be provided.'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
             store.save()
 
-            logger.info("Store URL updated",
+            if azure_client_secret:
+                put_secret(azure_client_secret_key(org_id, name), azure_client_secret)
+
+            logger.info("Store updated",
                        name=store.name,
                        url=store.url,
                        org_id=store.org_id,
+                       azure_client_id=store.azure_client_id,
+                       azure_tenant_id=store.azure_tenant_id,
                        method="PATCH",
                        endpoint="/api/v1/store")
 
-            response_data = {
-                'name': store.name,
-                'url': store.url
-            }
+            response_data = vars(store)
+            del response_data['org_id']
 
             response_serializer = StoreResponseSerializer(response_data)
             return Response(response_serializer.data, status=status.HTTP_200_OK)
@@ -182,7 +211,7 @@ class StoreView(APIView):
                         method="PATCH",
                         endpoint="/api/v1/store")
             return Response(
-                {'error': f'Internal server error: {str(e)}'},
+                {"error": "Internal server error"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
 
@@ -199,8 +228,8 @@ class StoreView(APIView):
         """Delete a store by name."""
         try:
             # Get name from query parameter
-            store_name = request.query_params.get('name')
-            if not store_name:
+            name = request.query_params.get('name')
+            if not name:
                 return Response(
                     {'error': 'Name query parameter is required.'},
                     status=status.HTTP_400_BAD_REQUEST
@@ -211,18 +240,20 @@ class StoreView(APIView):
 
             # Find the store by name and org_id
             try:
-                store = Store.objects.get(name=store_name, org_id=org_id)
+                store = Store.objects.get(name=name, org_id=org_id)
             except Store.DoesNotExist:
                 return Response(
-                    {'error': f'Store with name "{store_name}" not found.'},
+                    {'error': f'Store with name "{name}" not found.'},
                     status=status.HTTP_404_NOT_FOUND
                 )
 
             # Delete the store
             store.delete()
 
+            delete_secret(azure_client_secret_key(org_id, name))
+
             logger.info("Store deleted",
-                       name=store_name,
+                       name=name,
                        org_id=org_id,
                        method="DELETE",
                        endpoint="/api/v1/store")
@@ -235,6 +266,6 @@ class StoreView(APIView):
                         method="DELETE",
                         endpoint="/api/v1/store")
             return Response(
-                {'error': f'Internal server error: {str(e)}'},
+                {'error': 'Internal server error'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )

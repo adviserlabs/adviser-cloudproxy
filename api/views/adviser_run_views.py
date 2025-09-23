@@ -2,24 +2,25 @@ import hashlib
 import os
 import subprocess
 
-from rest_framework.views import APIView
-from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
+from api.models import User
 from api.serializers import AdviserRunSerializer
+from api.services import aws_service, azure_service, cluster_service, job_service
+from api.utils import get_user_id_from_request
+from api.utils.constants import WORK_DIR_UPLOADS_DIR
+from api.utils.file_utils import unzip_and_rename, copy_adviser_runner_binary, wrap_command_with_adviser_runner
 from api.utils.logger import get_structured_logger, filter_subprocess_output_regex, inspect_adviser_runner_messages
-from rest_framework import status
-from django.http import StreamingHttpResponse
-from drf_spectacular.utils import extend_schema, OpenApiExample
-from drf_spectacular.types import OpenApiTypes
-from threading import Thread
-from ..utils.constants import WORK_DIR_UPLOADS_DIR
-from ..utils.file_utils import unzip_and_rename, copy_adviser_runner_binary, wrap_command_with_adviser_runner
-from django.core.files.storage import default_storage
-from django.core.files.base import ContentFile
-from ..services import aws_service, azure_service, cluster_service, job_service
-from ..utils import get_user_id_from_request
+from api.utils.store_utils import lookup_stores
 from django.conf import settings
-from ..models import User
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
+from django.http import StreamingHttpResponse
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema, OpenApiExample
+from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from threading import Thread
 
 
 class AdviserRunView(APIView):
@@ -47,7 +48,8 @@ class AdviserRunView(APIView):
                     "zip_file": "binary file content",
                     "work_dir": "/workdir",
                     "mount": "/data",
-                    "image_id": "ami-0abcdef1234567890"
+                    "image_id": "ami-0abcdef1234567890",
+                    "stores": "my-input,https://account.blob.core.windows.net/my-output"
                 }
             )
         ]
@@ -135,8 +137,7 @@ class AdviserRunView(APIView):
             except Exception as e:
                 logger.error("Failed to get AWS credentials", error=str(e), user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
                 return Response({"error": "Failed to get AWS credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
-        if cloud_provider == "azure" or cluster_info and cluster_info["stores"] != "":
+        else:
             try:
                 azure_credentials = azure_service.get_azure_credentials(org)
                 env_vars.update({
@@ -453,7 +454,7 @@ class AdviserRunView(APIView):
             logger.info("WARNING: adviser_run_views code path reached that does not inject secrets.  If your job expects secrets to be injected, that may not happen.  This code path should not be reached.")
 
             # Always create a bucket for job output - default to "output" if no mount specified
-            mount_dir = job_run_info["mount"] if job_run_info["mount"] != "" else "output"
+            mount_dir = job_run_info["mount"] or "output"
 
             # Clean mount directory from workdir to prevent mount conflicts
             mount_path_in_workdir = f"{unzipped_folder_path}/{mount_dir}"
@@ -519,7 +520,7 @@ class AdviserRunView(APIView):
                     "true",
                     str(job_id),
                     "true",
-                    cluster_info["stores"] or "",
+                    lookup_stores(org.id, cluster_info["stores"]),
             ]
 
             # Add image_id if provided for new cluster creation
@@ -695,7 +696,7 @@ class AdviserRunView(APIView):
                 "false",
                 str(job_id),
                 "false",
-                cluster_info["stores"] or "",
+                lookup_stores(org.id, cluster_info["stores"]),
         ]
 
         # Add headers to prevent premature timeout

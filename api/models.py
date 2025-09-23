@@ -117,9 +117,10 @@ class Store(models.Model):
     name = models.CharField(primary_key=True, max_length=255)
     url = models.URLField(max_length=2048)
     org_id = models.IntegerField()
+    azure_client_id = models.CharField(max_length=255, blank=True, null=True)
+    azure_tenant_id = models.CharField(max_length=255, blank=True, null=True)
 
     class Meta:
         managed = True
         db_table = 'store'
         unique_together = ['name', 'org_id']
-        ordering = ['name']

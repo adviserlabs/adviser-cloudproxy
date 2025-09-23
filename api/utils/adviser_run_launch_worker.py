@@ -1,3 +1,4 @@
+import re
 import sys
 import os
 
@@ -13,14 +14,15 @@ if not settings.configured:
     django.setup()
 
 # Now we can safely import Django-dependent modules
-from private_skypilot.sky import Task, AWS, Azure, Resources, Storage, StorageMode, StoreType
+from private_skypilot.sky import Task, AWS, Azure, Resources, Storage, StoreType
 from private_skypilot.sky.execution import launch
 from private_skypilot.sky.core import tail_logs
+from private_skypilot.sky.data.mounting_utils import get_az_mount_install_cmd, get_az_mount_cmd, get_mounting_command
 
 # Import Django services after django.setup()
 from api.services import job_service
 from api.utils.logger import get_structured_logger
-from api.utils.store_utils import add_store_with_retries, get_storage_mounts
+from api.utils.store_utils import add_store_with_retries
 
 # Use structured logger instead of standard logging
 logger = get_structured_logger()
@@ -65,7 +67,7 @@ def parse_arguments():
         print("Usage: python adviser_run_worker.py <run_command> <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <mount> <bucket_name> <clean> <job_id> <force_new_cluster> <stores>")
         sys.exit(1)
 
-    run_command = sys.argv[1]
+    run = sys.argv[1]
     setup_command = sys.argv[2]
     workdir = sys.argv[3]
     cloud = sys.argv[4]
@@ -79,9 +81,9 @@ def parse_arguments():
     force_new_cluster = sys.argv[12].lower() == "true"
     stores = sys.argv[13].split(",") if sys.argv[13] != "" else None
 
-    return run_command, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster, stores
+    return run, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster, stores
 
-run_command, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster, stores = parse_arguments()
+run, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster, stores = parse_arguments()
 
 # Debug: Log Azure environment variables at startup (only in non-production)
 if getattr(settings, 'ADVISER_ENV', 'dev') != 'prod':
@@ -90,61 +92,84 @@ if getattr(settings, 'ADVISER_ENV', 'dev') != 'prod':
 
 cloud_provider = AWS() if cloud.lower() == "aws" else Azure()
 storage_type = StoreType.S3 if cloud.lower() == "aws" else StoreType.AZURE
-# Handle both force_new_cluster and existing cluster cases
+
+setup = ""
+
+# New cluster: use separate setup command
 if force_new_cluster:
-    # New cluster: use separate setup and run commands
-    final_setup = setup_command
-    final_run = run_command
-else:
-    # Existing cluster: run_command contains combined command, no separate setup
-    final_setup = ""
-    final_run = run_command
+    setup = setup_command
 
 # Add storage mount test to setup command if mount is configured
 # Note: mount may be empty string but we still create storage if bucket_name is provided
 if bucket_name != "":
-    # Use "output" as default if mount is empty, consistent with the view logic
-    actual_mount = mount if mount != "" else "output"
-    storage_test_setup = f"""
-# Create storage mount test file
-mkdir -p ./{actual_mount}
-echo "Storage mount test file created at $(date)" > ./{actual_mount}/Adviser_Output_Directory
-"""
+    storage_test_setup = f'mkdir -p ./{mount} && echo "Storage mount test file created at $(date)" > ./{mount}/Adviser_Output_Directory'
+
     # Combine with setup if we have one
-    if final_setup:
-        combined_setup = f"({final_setup}) && ({storage_test_setup})"
+    if setup:
+        setup = f"({setup}) && ({storage_test_setup})"
     else:
-        combined_setup = storage_test_setup
-else:
-    combined_setup = final_setup
+        setup = storage_test_setup
 
-# Create environment variables dict for Azure credentials
-task_envs: dict[str, str] = {}
-for env in ['AZURE_SUBSCRIPTION_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'AZURE_TENANT_ID']:
-    val = os.environ.get(env)
-    if val:
-        task_envs[env] = val
+if stores:
+    for store in stores:
+        x = store.split(' ')
+        envs, url = x[:-1], x[-1]
 
-task = Task(setup=combined_setup, run=final_run, workdir=workdir, envs=task_envs)
+        match = re.match(r"https://([a-z0-9]+)\.blob\.core\.windows\.net/([a-z0-9]+)", url)
+        if not match:
+            raise Exception(f"Invalid Azure storage URL: {url}")
+
+        storage_account_name = match.group(1)
+        container_name = match.group(2)
+
+        mount_path = container_name
+        azure_client_id = None
+        azure_client_secret = None
+        azure_tenant_id = None
+
+        for env in envs:
+            if env.startswith("PWD="):
+                mount_path = env.split("=")[1]
+            if env.startswith("AZURE_CLIENT_ID="):
+                azure_client_id = env.split("=")[1]
+            if env.startswith("AZURE_CLIENT_SECRET="):
+                azure_client_secret = env.split("=")[1]
+            if env.startswith("AZURE_TENANT_ID="):
+                azure_tenant_id = env.split("=")[1]
+
+        if azure_client_id and azure_client_secret and azure_tenant_id:
+            mount_cmd = get_az_mount_cmd(container_name, storage_account_name, mount_path, azure_client_id=azure_client_id, azure_client_secret=azure_client_secret, azure_tenant_id=azure_tenant_id)
+        else:
+            mount_cmd = get_az_mount_cmd(container_name, storage_account_name, mount_path)
+
+        stores_setup = get_mounting_command(mount_path, get_az_mount_install_cmd(), mount_cmd)
+        if setup:
+            setup = f"({setup}) && ({stores_setup})"
+        else:
+            setup = stores_setup
+
+# Environment variables for creating an Azure cluster
+envs: dict[str, str] = {}
+if cloud_provider == Azure():
+    for env in ['AZURE_SUBSCRIPTION_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'AZURE_TENANT_ID']:
+        val = os.environ.get(env)
+        if val:
+            envs[env] = val
+
+task = Task(setup=setup, run=run, envs=envs, workdir=workdir)
 
 # Only set resources for new clusters, not existing ones
 if force_new_cluster:
     _ = task.set_resources(Resources(cloud_provider, instance_type, region=region))
 
-if stores:
-    _ = task.update_storage_mounts(get_storage_mounts(stores))
-
-if bucket_name != "":
-    # Use "output" as default if mount is empty, consistent with the view logic
-    actual_mount = mount if mount != "" else "output"
-
+if bucket_name:
     if getattr(settings, 'ADVISER_ENV', 'dev') != 'prod':
         logger.debug("About to create storage", bucket_name=bucket_name, storage_type=str(storage_type), region=region, operation="storage_creation", service="worker")
         log_azure_env_vars()
 
-    storage = Storage(name=bucket_name, persistent=False, mode=StorageMode.MOUNT)
+    storage = Storage(name=bucket_name, persistent=False)
     add_store_with_retries(storage, storage_type, region)
-    if (cloud.lower() == "azure"):
+    if cloud.lower() == "azure":
             storage_account_name = storage.stores[StoreType.AZURE].storage_account_name
             resource_group_name = storage.stores[StoreType.AZURE].resource_group_name
             try:
@@ -152,7 +177,7 @@ if bucket_name != "":
             except Exception as e:
                 logger.error("Failed to update job with Azure storage account", job_id=job_id, error=str(e), operation="storage_creation", service="worker")
                 raise Exception("Failed to update job with Azure storage account")
-    _ = task.update_storage_mounts({actual_mount: storage})
+    _ = task.update_storage_mounts({mount: storage})
 
 # Launch the job with SkyPilot's built-in cleanup behavior
 job_id, handle = launch(task, cluster_name=cluster_name, down=clean, stream_logs=True, _quiet_optimizer=True)
@@ -169,9 +194,8 @@ else:
     # Allow time for storage sync - files may take 10-15 seconds to appear in cloud buckets
     # due to SkyPilot's write-back delays (1s) and cache polling intervals (10s)
     if bucket_name != "":
-        actual_mount = mount if mount != "" else "output"
         logger.info("Job completed, allowing storage sync time", sync_wait_seconds=15, operation="storage_sync", service="worker")
-        logger.info("Storage sync details", bucket_name=bucket_name, mount_path=actual_mount, operation="storage_sync", service="worker")
+        logger.info("Storage sync details", bucket_name=bucket_name, mount_path=mount, operation="storage_sync", service="worker")
 
         import time
         time.sleep(15)
