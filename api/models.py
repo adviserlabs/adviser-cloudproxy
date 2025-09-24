@@ -119,6 +119,7 @@ class Store(models.Model):
     org_id = models.IntegerField()
     azure_client_id = models.CharField(max_length=255, blank=True, null=True)
     azure_tenant_id = models.CharField(max_length=255, blank=True, null=True)
+    is_global = models.BooleanField(default=False, blank=True, null=True)
 
     class Meta:
         managed = True

@@ -91,6 +91,7 @@ class StoreView(APIView):
                     org_id=org_id,
                     azure_client_id=serializer.validated_data.get('azure_client_id', None),
                     azure_tenant_id=serializer.validated_data.get('azure_tenant_id', None),
+                    is_global=serializer.validated_data.get('is_global', False),
                 )
             except IntegrityError:
                 return Response(
@@ -170,6 +171,7 @@ class StoreView(APIView):
             store.url = serializer.validated_data.get('url', store.url)
             store.azure_client_id = serializer.validated_data.get('azure_client_id', store.azure_client_id)
             store.azure_tenant_id = serializer.validated_data.get('azure_tenant_id', store.azure_tenant_id)
+            store.is_global = serializer.validated_data.get('is_global', store.is_global)
 
             try:
                 azure_client_secret = get_secret(azure_client_secret_key(org_id, store.name))
@@ -196,6 +198,7 @@ class StoreView(APIView):
                        org_id=store.org_id,
                        azure_client_id=store.azure_client_id,
                        azure_tenant_id=store.azure_tenant_id,
+                       is_global=store.is_global,
                        method="PATCH",
                        endpoint="/api/v1/store")
 

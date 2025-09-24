@@ -143,26 +143,31 @@ def add_store_with_retries(storage, storage_type, region):
                 logger.error("Max retries reached for storage add_store", operation="storage_add_store", service="storage", max_retries=max_retry)
                 raise e  # Re-raise the last exception
 
-def lookup_stores(org_id: str, comma_delimited_stores: str) -> str:
-    if not comma_delimited_stores:
-        return ""
+def lookup_stores(org_id: str, comma_delimited_names: str) -> str:
+    stores: list[str] = []
+    if comma_delimited_names:
+        for name in comma_delimited_names.split(','):
+            # Already a URL, nothing to look up
+            if name.startswith("https://"):
+                stores.append(name)
+                continue
 
-    stores = comma_delimited_stores.split(',')
-    for i, store in enumerate(stores):
-        if store.startswith("https://"):
-            continue
+            try:
+                store = Store.objects.get(org_id=org_id, name=name)
+                stores.append(to_string(store))
+            except Store.DoesNotExist:
+                raise Exception(f"Could not find store {name}")
 
-        store_name = store
-        try:
-            store = Store.objects.get(org_id=org_id, name=store_name)
-            if store.azure_client_id and store.azure_tenant_id:
-                azure_client_secret = get_secret(azure_client_secret_key(org_id, store_name))
-                stores[i] = f"AZURE_CLIENT_ID={store.azure_client_id} AZURE_CLIENT_SECRET={azure_client_secret} AZURE_TENANT_ID={store.azure_tenant_id} {store.url}"
-            else:
-                stores[i] = store.url
-        except Store.DoesNotExist:
-            raise Exception(f"Could not find store {store}")
-
-        stores[i] = f"PWD={store_name} {stores[i]}"
+    global_stores = Store.objects.filter(org_id=org_id, is_global=True)
+    if global_stores:
+        for store in global_stores:
+            stores.append(to_string(store))
 
     return ",".join(stores)
+
+def to_string(store: Store) -> str:
+    if store.azure_client_id and store.azure_tenant_id:
+        azure_client_secret = get_secret(azure_client_secret_key(str(store.org_id), str(store.name)))
+        return f"PWD={store.name} AZURE_CLIENT_ID={store.azure_client_id} AZURE_CLIENT_SECRET={azure_client_secret} AZURE_TENANT_ID={store.azure_tenant_id} {store.url}"
+    else:
+        return f"PWD={store.name} {store.url}"

@@ -29,6 +29,8 @@ class StorePostSerializer(serializers.Serializer):
         max_length=255,
     )
 
+    is_global = serializers.BooleanField(required=False)
+
     def validate(self, attrs):
         azure_values = [attrs.get(key) for key in ['azure_client_id', 'azure_client_secret', 'azure_tenant_id']]
         if any(azure_values) and not all(azure_values):
@@ -58,6 +60,8 @@ class StorePatchSerializer(serializers.Serializer):
         max_length=255,
     )
 
+    is_global = serializers.BooleanField(required=False)
+
     def validate(self, attrs):
         if not any(attrs.values()):
             raise serializers.ValidationError("At least one field must be provided")
@@ -68,11 +72,10 @@ class StorePatchSerializer(serializers.Serializer):
 class StoreResponseSerializer(serializers.Serializer):
     name = serializers.CharField()
     url = serializers.URLField()
-
-    # Intentionally omit azure_client_secret
     azure_client_id = serializers.CharField()
+    # Intentionally omit azure_client_secret
     azure_tenant_id = serializers.CharField()
-
+    is_global = serializers.BooleanField()
 
 @extend_schema_serializer(component_name="StoreListResponseSerializer")
 class StoreListResponseSerializer(serializers.Serializer):
