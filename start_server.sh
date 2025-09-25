@@ -15,12 +15,8 @@ fi
 uv venv --allow-existing
 source .venv/bin/activate
 
-# Set up SkyPilot
-(
-    cd private_skypilot/
-    uv pip install --prerelease allow azure-cli
-    uv pip install -e ".[aws,azure]"
-)
+# This is how Skypilot API server (et al) get installed
+uv sync
 
 # Build the Adviser Runner
 ( cd adviser_runner && make linux )
@@ -30,37 +26,35 @@ source .env && export $(grep '^[^#=]\+=' .env | grep -o '^[^=]\+')
 
 # Restart Skypilot
 echo " - Stopping Skypilot, it will restart shortly"
-ps axww | grep -i sky | grep -v grep | awk '{print "kill "$1}' | sh
+pkill "sky" || echo " x Skypilot API not already running."
 sleep 1
-ps axww | grep -i sky | grep -v grep | awk '{print "kill "$1}' | sh
+pkill "sky" || echo " x Skypilot API not already running. Again."
 
-# Get Skypilot API server up or check its state
-# TODO: it will send its logs locally, send them to central loc
+# This needs to happen now wiht the .env credentials sourced above.
+# Also this is a good sanity check that Azure+AWS both have proper credentials.
+echo " - Starting Skypilot API server again."
 sky check azure aws
-sky status
 
 if [[ $runMode == "dev" ]] ; then
-	echo 'DEV MODE!!! before restart -----' ; ps fux
 	echo '' ; ( cd .. && mv acp.log acp.log.bak ) || echo " x Moving Logs Failure, probably fine. Continuing anyway."
 
 	# shut down previous server
-	ps axww | grep "manage.py runserver" | grep -v grep | awk '{print "kill "$1}' | sh
+	echo " - Killing old dev server."
+	pkill -f manage.py || echo " x Old Dev server not running."
 
-	( source .venv/bin/activate && uv run --no-dev --locked manage.py runserver 0.0.0.0:8000 > ../acp.log 2>&1 & disown %1 )
-	sleep 1 ; echo '' ; echo 'DEV MODE!!! after restart -----' ; ps fux
+	echo " - Starting Dev Server."
+	( uv run manage.py runserver 0.0.0.0:8000 > ../acp.log 2>&1 & disown %1 )
+	echo " + Dev server started."
 else
-	echo "Starting ACP API in production mode..."
+	echo " - Starting ACP API in production mode..."
 
 	# Ensure Django settings module is set
 	export DJANGO_SETTINGS_MODULE="adviser_cloud_proxy.settings"
-
-	source .venv/bin/activate
 
 	# Start Gunicorn with our configuration
 	exec gunicorn -c gunicorn_config.py "adviser_cloud_proxy.wsgi:application" >> ../acp.log 2>&1 &
 	disown %1
 
 	sleep 1
-	echo "App started. See it with 'ps fux'"
-	ps fux
+	echo " + App started. See it with 'ps fux'"
 fi
