@@ -43,7 +43,7 @@ if [[ $runMode == "dev" ]] ; then
 	pkill -f manage.py || echo " x Old Dev server not running."
 
 	echo " - Starting Dev Server."
-	( uv run manage.py runserver 0.0.0.0:8000 > ../acp.log 2>&1 & disown %1 )
+	uv run manage.py runserver 0.0.0.0:8000
 	echo " + Dev server started."
 else
 	echo " - Starting ACP API in production mode..."

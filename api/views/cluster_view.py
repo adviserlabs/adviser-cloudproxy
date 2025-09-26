@@ -1,85 +1,18 @@
-from rest_framework.views import APIView
-from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated, AllowAny, IsAdminUser
-from rest_framework import status
-from django.http import Http404
-from ..services import cluster_service
-from ..serializers import (
-    ClusterCreateRequestSerializer, ClusterCreateResponseSerializer,
-    ClusterStatusUpdateSerializer, ClusterStatusUpdateResponseSerializer,
-    ClusterSerializer
-)
-from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse
-from typing import List
-from ..utils import get_user_id_from_request
-from ..middlewares.check_payment_info import check_payment_info
-from ..middlewares.check_activated_user import check_activated_user
+from api.middlewares.check_activated_user import check_activated_user
+from api.middlewares.check_payment_info import check_payment_info
+from api.serializers import ClusterStatusUpdateSerializer, ClusterStatusUpdateResponseSerializer, ClusterSerializer
+from api.services import cluster_service
+from api.utils import get_user_id_from_request
+from api.utils.logger import get_structured_logger
 from django.utils.decorators import method_decorator
+from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse
+from rest_framework import status
+from rest_framework.permissions import IsAuthenticated, IsAdminUser
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
-from ..utils.logger import get_structured_logger
+
 logger = get_structured_logger()
-
-class ClusterView(APIView):
-    """
-    Manage clusters.
-
-    This endpoint creates a new cluster with the specified configuration.
-    """
-    permission_classes = [IsAuthenticated]
-
-    @extend_schema(
-        request=ClusterCreateRequestSerializer,
-        responses={200: ClusterCreateResponseSerializer},
-        description="Create a new cluster with the specified configuration"
-    )
-    @method_decorator(check_activated_user)
-    @method_decorator(check_payment_info)
-    def post(self, request):
-        user_id = get_user_id_from_request(request)
-
-        try:
-            # Validate request data
-            serializer = ClusterCreateRequestSerializer(data=request.data)
-            if not serializer.is_valid():
-                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-            # Get data from validated request
-            cloud = serializer.validated_data.get('cloud')
-            instance_type = serializer.validated_data.get('instanceType')
-            region = serializer.validated_data.get('region')
-            setup = serializer.validated_data.get('setup')
-            work_dir = serializer.validated_data.get('workDir')
-            stores = serializer.validated_data.get('stores')
-            status_value = serializer.validated_data.get('status', 'PENDING')
-            instance_count = serializer.validated_data.get('instanceCount', 1)
-
-            # Create cluster
-            cluster = cluster_service.create_cluster(
-                user_id=user_id,
-                cloud=cloud,
-                instance_type=instance_type,
-                region=region,
-                setup=setup,
-                work_dir=work_dir,
-                stores=stores,
-                status=status_value,
-                instance_count=instance_count
-            )
-
-            # Serialize and return response
-            response_data = {
-                "cluster": cluster,
-                "message": "Cluster created"
-            }
-            response_serializer = ClusterCreateResponseSerializer(response_data)
-            return Response(response_serializer.data)
-
-        except Exception as e:
-            logger.error("Failed to create cluster", user_id=user_id, error=str(e), endpoint="/api/v1/clusters", method="POST")
-            return Response(
-                {"error": f"Failed to create cluster: {str(e)}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
 
 class ClusterStatusView(APIView):
     """

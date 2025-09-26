@@ -62,9 +62,9 @@ terminate the cluster when the command completes. Output is streamed back to the
 """
 
 def parse_arguments():
-    if len(sys.argv) != 14:
+    if len(sys.argv) != 15:
         logger.error("Invalid arguments provided", operation="argument_parsing", service="worker")
-        print("Usage: python adviser_run_worker.py <run_command> <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <mount> <bucket_name> <clean> <job_id> <force_new_cluster> <stores>")
+        print("Usage: python adviser_run_launch_worker.py <run_command> <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <mount> <bucket_name> <clean> <job_id> <force_new_cluster> <stores> <num_nodes>")
         sys.exit(1)
 
     run = sys.argv[1]
@@ -80,10 +80,11 @@ def parse_arguments():
     job_id = sys.argv[11]
     force_new_cluster = sys.argv[12].lower() == "true"
     stores = sys.argv[13].split(",") if sys.argv[13] != "" else None
+    num_nodes = int(sys.argv[14])
 
-    return run, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster, stores
+    return run, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster, stores, num_nodes
 
-run, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster, stores = parse_arguments()
+run, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster, stores, num_nodes = parse_arguments()
 
 # Debug: Log Azure environment variables at startup (only in non-production)
 if getattr(settings, 'ADVISER_ENV', 'dev') != 'prod':
@@ -186,7 +187,7 @@ if cloud.lower() == "azure":
         if val:
             envs[env] = val
 
-task = Task(setup=setup, run=run, envs=envs, workdir=workdir)
+task = Task(setup=setup, run=run, envs=envs, workdir=workdir, num_nodes=num_nodes)
 
 # Only set resources for new clusters, not existing ones
 if force_new_cluster:

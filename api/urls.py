@@ -2,7 +2,7 @@ from django.urls import path
 from .views import (
     ClusterCreateView, ClusterDeleteView, AdviserRunView,
     AccessKeyView, AzureCredentialView,
-    ClusterView, ClusterStatusView, UserClusterView, UserClustersListView,
+    ClusterStatusView, UserClusterView, UserClustersListView,
     OrgClustersView, OrgUserClustersView, ClusterAllocateView,
     JobView, JobStatusView, JobBucketView, JobAzureStorageView
 )
@@ -52,7 +52,6 @@ urlpatterns = [
 
     path('v1/access-key/', check_activated_account(AccessKeyView.as_view())),
     path('v1/get-azure-credential/', check_activated_account(AzureCredentialView.as_view())),
-    path('v1/clusters/', check_activated_account(ClusterView.as_view())),
     path('v1/clusters/<int:cluster_id>/status/', check_activated_account(ClusterStatusView.as_view())),
     path('v1/clusters/org/', check_activated_account(OrgClustersView.as_view())),
     path('v1/clusters/org/<str:user_id>/', check_activated_account(OrgUserClustersView.as_view())),

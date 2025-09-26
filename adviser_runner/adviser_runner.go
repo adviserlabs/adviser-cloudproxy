@@ -37,8 +37,8 @@ type ExitMessage string
 // the user job may succeed or fail. but also this adviser runner that is
 // orchestrating the user job may succeed or fail. these are those.
 const (
-	JobSuccess ExitStatus = "SUCCESS"
-	JobFailure ExitStatus = "FAILURE"
+	JobSuccess    ExitStatus = "SUCCESS"
+	JobFailure    ExitStatus = "FAILURE"
 	AdvrunSuccess ExitStatus = "ADVRUN Success"
 	AdvrunFailure ExitStatus = "ADVRUN Failure"
 )
@@ -112,6 +112,11 @@ func main() {
 		fmt.Println("Usage: program <command>")
 		os.Exit(1)
 	}
+
+	_ = os.Setenv("ADVISER_NODE_RANK", os.Getenv("SKYPILOT_NODE_RANK"))
+	_ = os.Setenv("ADVISER_NODE_IPS", os.Getenv("SKYPILOT_NODE_IPS"))
+	_ = os.Setenv("ADVISER_NUM_NODES", os.Getenv("SKYPILOT_NUM_NODES"))
+	_ = os.Setenv("ADVISER_NUM_GPUS_PER_NODE", os.Getenv("SKYPILOT_NUM_GPUS_PER_NODE"))
 
 	// Join arguments to handle commands with spaces and metacharacters
 	command := strings.Join(os.Args[1:], " ")

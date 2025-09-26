@@ -7,7 +7,7 @@ class ClusterService:
     def __init__(self):
         pass
 
-    def create_cluster(self, user_id, cloud, instance_type, region, setup, work_dir, stores, status="PENDING", instance_count=1, image_id=None, short_name=None):
+    def create_cluster(self, user_id, cloud, instance_type, region, setup, work_dir, stores, status="PENDING", num_nodes=1, image_id=None, short_name=None):
         """Create a new cluster in the database"""
         # Validate the status
         try:
@@ -30,7 +30,7 @@ class ClusterService:
                 user_id=user_id,
                 instance_type=instance_type,
                 region=region,
-                instance_count=instance_count,
+                num_nodes=num_nodes,
                 image_id=image_id,
                 short_name='',  # Will be updated below
                 created_at=timezone.now(),
@@ -59,7 +59,7 @@ class ClusterService:
                 "user_id": cluster.user_id,
                 "instance_type": cluster.instance_type,
                 "region": cluster.region,
-                "instance_count": cluster.instance_count,
+                "num_nodes": cluster.num_nodes or cluster.instance_count,
                 "image_id": cluster.image_id,
                 "short_name": cluster.short_name,
                 "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
@@ -142,7 +142,7 @@ class ClusterService:
             "user_id": cluster.user_id,
             "instance_type": cluster.instance_type,
             "region": cluster.region,
-            "instance_count": cluster.instance_count,
+            "num_nodes": cluster.num_nodes or cluster.instance_count,
             "image_id": cluster.image_id,
             "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
             "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None,
@@ -169,7 +169,7 @@ class ClusterService:
                     "user_id": cluster.user_id,
                     "instance_type": cluster.instance_type,
                     "region": cluster.region,
-                    "instance_count": cluster.instance_count,
+                    "num_nodes": cluster.num_nodes or cluster.instance_count,
                     "image_id": cluster.image_id,
                     "short_name": cluster.short_name,
                     "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
@@ -214,7 +214,7 @@ class ClusterService:
                     "user_id": cluster.user_id,
                     "instance_type": cluster.instance_type,
                     "region": cluster.region,
-                    "instance_count": cluster.instance_count,
+                    "num_nodes": cluster.num_nodes or cluster.instance_count,
                     "image_id": cluster.image_id,
                     "short_name": cluster.short_name,
                     "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
@@ -270,7 +270,7 @@ class ClusterService:
                     "user_id": cluster.user_id,
                     "instance_type": cluster.instance_type,
                     "region": cluster.region,
-                    "instance_count": cluster.instance_count,
+                    "num_nodes": cluster.num_nodes or cluster.instance_count,
                     "image_id": cluster.image_id,
                     "short_name": cluster.short_name,
                     "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
@@ -317,7 +317,7 @@ class ClusterService:
                 "user_id": cluster.user_id,
                 "instance_type": cluster.instance_type,
                 "region": cluster.region,
-                "instance_count": cluster.instance_count,
+                "num_nodes": cluster.num_nodes or cluster.instance_count,
                 "image_id": cluster.image_id,
                 "short_name": cluster.short_name,
                 "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
@@ -382,7 +382,7 @@ class ClusterService:
                     "user_id": cluster.user_id,
                     "instance_type": cluster.instance_type,
                     "region": cluster.region,
-                    "instance_count": cluster.instance_count,
+                    "num_nodes": cluster.num_nodes or cluster.instance_count,
                     "image_id": cluster.image_id,
                     "short_name": cluster.short_name,
                     "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
@@ -411,7 +411,7 @@ class ClusterService:
                 "user_id": cluster.user_id,
                 "instance_type": cluster.instance_type,
                 "region": cluster.region,
-                "instance_count": cluster.instance_count,
+                "num_nodes": cluster.num_nodes or cluster.instance_count,
                 "image_id": cluster.image_id,
                 "short_name": cluster.short_name,
                 "created_at": cluster.created_at.isoformat() if cluster.created_at else None,

@@ -44,10 +44,11 @@ class Cluster(models.Model):
     user_id = models.CharField(max_length=191)
     created_at = models.DateTimeField()
     deleted_at = models.DateTimeField(blank=True, null=True)
-    instance_count = models.IntegerField()
+    instance_count = models.IntegerField(blank=True, null=True)
     image_id = models.CharField(max_length=256, blank=True, null=True)
     short_name = models.CharField(max_length=24, blank=True, null=True, help_text='Short name for cluster (max 24 UTF-8 characters)')
     stores = models.CharField(max_length=2048, blank=True, null=True)
+    num_nodes = models.IntegerField(blank=True, null=True)
 
     class Meta:
         managed = True

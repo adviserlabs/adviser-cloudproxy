@@ -85,15 +85,10 @@ class AdviserRunView(APIView):
 
                 # Override any client-provided cluster configuration when using existing cluster
                 overridden_fields = []
-                for field in ['cloud', 'region', 'instance_type', 'stores']:
+                for field in ['cloud', 'region', 'instance_type', 'stores', 'num_nodes']:
                     if field in job_run_info and job_run_info[field] != cluster_info[field]:
                         overridden_fields.append(f"{field}: '{job_run_info[field]}' → '{cluster_info[field]}'")
                         job_run_info[field] = cluster_info[field]
-
-                # Note: instance_count is not stored in cluster table, so we'll ignore any client-provided value
-                if 'instance_count' in job_run_info:
-                    overridden_fields.append(f"instance_count: ignoring client value '{job_run_info['instance_count']}'")
-                    del job_run_info['instance_count']  # Remove it entirely
 
                 if overridden_fields:
                     logger.warning("Using existing cluster - ignoring client-provided values", cluster_id=job_run_info['cluster_id'], overridden_fields=overridden_fields, user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
@@ -521,6 +516,7 @@ class AdviserRunView(APIView):
                     str(job_id),
                     "true",
                     lookup_stores(org.id, cluster_info["stores"]),
+                    str(cluster_info["num_nodes"]),
             ]
 
             # Add image_id if provided for new cluster creation
@@ -697,6 +693,7 @@ class AdviserRunView(APIView):
                 str(job_id),
                 "false",
                 lookup_stores(org.id, cluster_info["stores"]),
+                str(cluster_info["num_nodes"]),
         ]
 
         # Add headers to prevent premature timeout

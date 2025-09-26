@@ -62,6 +62,12 @@ class AdviserRunSerializer(serializers.Serializer):
         help_text="A comma-delimited list of Adviser Store names, S3 URLs, and Azure Blob Storage URLs"
     )
 
+    num_nodes = serializers.IntegerField(
+        required=False,
+        default=1,
+        help_text="Number of instances to launch in the cluster (default: 1)"
+    )
+
     def validate_cloud(self, value):
         if value.lower() not in ["aws", "azure"]:
             raise serializers.ValidationError("Sorry, we only support AWS and Azure for now.")

@@ -43,7 +43,7 @@ class ClusterCreateView(APIView):
                     "work_dir": "/workdir",
                     "setup": "pip install -r requirements.txt",
                     "zip_file": "binary file content",
-                    "instance_count": 2,
+                    "num_nodes": 2,
                     "storage_size_gib": 512,
                     "image_id": "ami-0abcdef1234567890",
                     "short_name": "my-cluster"
@@ -134,7 +134,7 @@ class ClusterCreateView(APIView):
                 setup=cluster_info['setup'],
                 work_dir=cluster_info.get('work_dir', None),
                 stores=cluster_info.get('stores', None),
-                instance_count=cluster_info.get('instance_count', 1),
+                num_nodes=cluster_info.get('num_nodes', 1),
                 image_id=cluster_info.get('image_id', None),
                 short_name=cluster_info.get('short_name', None),
             )
@@ -182,7 +182,7 @@ class ClusterCreateView(APIView):
                     cluster_info["instance_type"],
                     cluster_info["region"],
                     cluster_name,
-                    str(cluster_info.get("instance_count", 1)),
+                    str(cluster_info.get("num_nodes", 1)),
                     str(cluster_info.get("storage_size_gib", "")),
                     cluster_info.get("image_id", ""),
             ]

@@ -4,13 +4,13 @@ from .adviser_run_views import AdviserRunView
 
 from .access_key_view import AccessKeyView
 from .azure_credential_view import AzureCredentialView
-from .cluster_view import ClusterView, ClusterStatusView, UserClusterView, UserClustersListView, OrgClustersView, OrgUserClustersView, ClusterAllocateView
+from .cluster_view import ClusterStatusView, UserClusterView, UserClustersListView, OrgClustersView, OrgUserClustersView, ClusterAllocateView
 from .job_view import JobView, JobStatusView, JobBucketView, JobAzureStorageView
 
 __all__ = [
     'ClusterCreateView', 'ClusterDeleteView', 'AdviserRunView',
     'AccessKeyView', 'AzureCredentialView',
-    'ClusterView', 'ClusterStatusView', 'UserClusterView', 'UserClustersListView',
+    'ClusterStatusView', 'UserClusterView', 'UserClustersListView',
     'OrgClustersView', 'OrgUserClustersView', 'ClusterAllocateView',
     'JobView', 'JobStatusView', 'JobBucketView', 'JobAzureStorageView'
 ]
