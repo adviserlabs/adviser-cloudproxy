@@ -17,7 +17,7 @@ if not settings.configured:
 from private_skypilot.sky import Task, AWS, Azure, Resources, Storage, StoreType
 from private_skypilot.sky.execution import launch
 from private_skypilot.sky.core import tail_logs
-from private_skypilot.sky.data.mounting_utils import get_az_mount_install_cmd, get_az_mount_cmd, get_mounting_command
+from private_skypilot.sky.data.mounting_utils import get_az_mount_install_cmd, get_az_mount_cmd, get_mounting_command, get_s3_mount_cmd, get_s3_mount_install_cmd
 
 # Import Django services after django.setup()
 from api.services import job_service
@@ -115,34 +115,64 @@ if stores:
         x = store.split(' ')
         envs, url = x[:-1], x[-1]
 
-        match = re.match(r"https://([a-z0-9]+)\.blob\.core\.windows\.net/([a-z0-9]+)", url)
-        if not match:
-            raise Exception(f"Invalid Azure storage URL: {url}")
+        stores_setup = ""
 
-        storage_account_name = match.group(1)
-        container_name = match.group(2)
+        azure_match = re.match(r"https://(.+)\.blob\.core\.windows\.net/(.+)", url)
+        if azure_match:
+            storage_account_name = azure_match.group(1)
+            container_name = azure_match.group(2)
 
-        mount_path = container_name
-        azure_client_id = None
-        azure_client_secret = None
-        azure_tenant_id = None
+            mount_path = container_name
+            azure_client_id = None
+            azure_client_secret = None
+            azure_tenant_id = None
 
-        for env in envs:
-            if env.startswith("PWD="):
-                mount_path = env.split("=")[1]
-            if env.startswith("AZURE_CLIENT_ID="):
-                azure_client_id = env.split("=")[1]
-            if env.startswith("AZURE_CLIENT_SECRET="):
-                azure_client_secret = env.split("=")[1]
-            if env.startswith("AZURE_TENANT_ID="):
-                azure_tenant_id = env.split("=")[1]
+            for env in envs:
+                if env.startswith("PWD="):
+                    mount_path = env.split("=")[1]
+                if env.startswith("AZURE_CLIENT_ID="):
+                    azure_client_id = env.split("=")[1]
+                if env.startswith("AZURE_CLIENT_SECRET="):
+                    azure_client_secret = env.split("=")[1]
+                if env.startswith("AZURE_TENANT_ID="):
+                    azure_tenant_id = env.split("=")[1]
 
-        if azure_client_id and azure_client_secret and azure_tenant_id:
-            mount_cmd = get_az_mount_cmd(container_name, storage_account_name, mount_path, azure_client_id=azure_client_id, azure_client_secret=azure_client_secret, azure_tenant_id=azure_tenant_id)
-        else:
-            mount_cmd = get_az_mount_cmd(container_name, storage_account_name, mount_path)
+            if azure_client_id and azure_client_secret and azure_tenant_id:
+                mount_cmd = get_az_mount_cmd(container_name, storage_account_name, mount_path, azure_client_id=azure_client_id, azure_client_secret=azure_client_secret, azure_tenant_id=azure_tenant_id)
+            else:
+                mount_cmd = get_az_mount_cmd(container_name, storage_account_name, mount_path)
 
-        stores_setup = get_mounting_command(mount_path, get_az_mount_install_cmd(), mount_cmd)
+            stores_setup = get_mounting_command(mount_path, get_az_mount_install_cmd(), mount_cmd)
+
+        s3_match = re.match(r"s3://(.+)", url)
+        if s3_match:
+            bn = s3_match.group(1)
+
+            mount_path = bn
+            aws_access_key_id = None
+            aws_secret_access_key = None
+
+            for env in envs:
+                if env.startswith("PWD="):
+                    mount_path = env.split("=")[1]
+                if env.startswith("AWS_ACCESS_KEY_ID="):
+                    aws_access_key_id = env.split("=")[1]
+                if env.startswith("AWS_SECRET_ACCESS_KEY="):
+                    aws_secret_access_key = env.split("=")[1]
+
+            mount_cmd = get_s3_mount_cmd(bn, mount_path)
+
+            if aws_access_key_id and aws_secret_access_key:
+                mount_cmd = f"export AWS_ACCESS_KEY_ID={aws_access_key_id}; export AWS_SECRET_ACCESS_KEY={aws_secret_access_key}; {mount_cmd}"
+
+            # Mitigate bug where mount is not populated when accessed immediately
+            mount_cmd += " && sleep 1"
+
+            stores_setup = get_mounting_command(mount_path, get_s3_mount_install_cmd(), mount_cmd)
+
+        if not azure_match and not s3_match:
+            raise Exception(f"Unsupported store URL: {url}")
+
         if setup:
             setup = f"({setup}) && ({stores_setup})"
         else:

@@ -1,7 +1,7 @@
 import time
 
-from ..models import Store
-from ..utils.secret_utils import azure_client_secret_key, get_secret
+from api.models import Store
+from api.utils.secret_utils import aws_secret_access_key_key, azure_client_secret_key, get_secret
 from .logger import get_structured_logger
 
 
@@ -148,7 +148,7 @@ def lookup_stores(org_id: str, comma_delimited_names: str) -> str:
     if comma_delimited_names:
         for name in comma_delimited_names.split(','):
             # Already a URL, nothing to look up
-            if name.startswith("https://"):
+            if name.startswith("https://") or name.startswith("s3://"):
                 stores.append(name)
                 continue
 
@@ -166,7 +166,10 @@ def lookup_stores(org_id: str, comma_delimited_names: str) -> str:
     return ",".join(stores)
 
 def to_string(store: Store) -> str:
-    if store.azure_client_id and store.azure_tenant_id:
+    if store.aws_access_key_id:
+        aws_secret_access_key = get_secret(aws_secret_access_key_key(str(store.org_id), str(store.name)))
+        return f"PWD={store.name} AWS_ACCESS_KEY_ID={store.aws_access_key_id} AWS_SECRET_ACCESS_KEY={aws_secret_access_key} {store.url}"
+    elif store.azure_client_id and store.azure_tenant_id:
         azure_client_secret = get_secret(azure_client_secret_key(str(store.org_id), str(store.name)))
         return f"PWD={store.name} AZURE_CLIENT_ID={store.azure_client_id} AZURE_CLIENT_SECRET={azure_client_secret} AZURE_TENANT_ID={store.azure_tenant_id} {store.url}"
     else:

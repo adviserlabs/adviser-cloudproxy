@@ -117,6 +117,7 @@ class Store(models.Model):
     name = models.CharField(primary_key=True, max_length=255)
     url = models.URLField(max_length=2048)
     org_id = models.IntegerField()
+    aws_access_key_id = models.CharField(max_length=255, blank=True, null=True)
     azure_client_id = models.CharField(max_length=255, blank=True, null=True)
     azure_tenant_id = models.CharField(max_length=255, blank=True, null=True)
     is_global = models.BooleanField(default=False, blank=True, null=True)

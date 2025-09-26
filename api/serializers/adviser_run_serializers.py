@@ -59,7 +59,7 @@ class AdviserRunSerializer(serializers.Serializer):
 
     stores = serializers.CharField(
         required=False,
-        help_text="A comma-delimited list of Adviser Store names and Azure Blob Storage URLs"
+        help_text="A comma-delimited list of Adviser Store names, S3 URLs, and Azure Blob Storage URLs"
     )
 
     def validate_cloud(self, value):

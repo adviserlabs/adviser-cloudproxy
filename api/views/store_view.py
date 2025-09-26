@@ -1,18 +1,17 @@
-from rest_framework.views import APIView
-from rest_framework.response import Response
+from api.models import Store
+from api.serializers.store_serializer import StorePostSerializer, StoreResponseSerializer, StorePatchSerializer, StoreListResponseSerializer
+from api.utils import get_org_id_from_request
+from api.utils.logger import get_structured_logger
+from api.utils.secret_utils import aws_secret_access_key_key, azure_client_secret_key, delete_secret, get_secret, put_secret
+from django.db import IntegrityError
+from drf_spectacular.utils import extend_schema, OpenApiResponse
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
-from drf_spectacular.utils import extend_schema, OpenApiResponse
-from django.db import IntegrityError
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
-from ..models import Store
-from ..serializers.store_serializer import StorePostSerializer, StoreResponseSerializer, StorePatchSerializer, StoreListResponseSerializer
-from ..utils import get_org_id_from_request
-from ..utils.logger import get_structured_logger
-from ..utils.secret_utils import azure_client_secret_key, delete_secret, get_secret, put_secret
 
 logger = get_structured_logger()
-
 
 class StoreView(APIView):
     """Store cloud storage URLs, such as AWS S3 or Azure Blob Storage."""
@@ -89,6 +88,7 @@ class StoreView(APIView):
                     name=name,
                     url=serializer.validated_data['url'],
                     org_id=org_id,
+                    aws_access_key_id=serializer.validated_data.get('aws_access_key_id', None),
                     azure_client_id=serializer.validated_data.get('azure_client_id', None),
                     azure_tenant_id=serializer.validated_data.get('azure_tenant_id', None),
                     is_global=serializer.validated_data.get('is_global', False),
@@ -99,6 +99,10 @@ class StoreView(APIView):
                     status=status.HTTP_409_CONFLICT
                 )
 
+            aws_secret_access_key = serializer.validated_data.get('aws_secret_access_key', None)
+            if aws_secret_access_key:
+                put_secret(aws_secret_access_key_key(org_id, name), aws_secret_access_key)
+
             azure_client_secret = serializer.validated_data.get('azure_client_secret', None)
             if azure_client_secret:
                 put_secret(azure_client_secret_key(org_id, name), azure_client_secret)
@@ -107,7 +111,10 @@ class StoreView(APIView):
                        name=store.name,
                        url=store.url,
                        org_id=store.org_id,
+                       aws_access_key_id=serializer.validated_data.get('aws_access_key_id', None),
+                       aws_secret_access_key="*" * 8 if aws_secret_access_key else None,
                        azure_client_id=store.azure_client_id,
+                       azure_client_secret="*" * 8 if azure_client_secret else None,
                        azure_tenant_id=store.azure_tenant_id,
                        method="POST",
                        endpoint="/api/v1/store")
@@ -169,25 +176,42 @@ class StoreView(APIView):
                 )
 
             store.url = serializer.validated_data.get('url', store.url)
+            store.aws_access_key_id = serializer.validated_data.get('aws_access_key_id', store.aws_access_key_id)
             store.azure_client_id = serializer.validated_data.get('azure_client_id', store.azure_client_id)
             store.azure_tenant_id = serializer.validated_data.get('azure_tenant_id', store.azure_tenant_id)
             store.is_global = serializer.validated_data.get('is_global', store.is_global)
+
+            try:
+                aws_secret_access_key = get_secret(aws_secret_access_key_key(org_id, store.name))
+            except Exception:
+                aws_secret_access_key = None
 
             try:
                 azure_client_secret = get_secret(azure_client_secret_key(org_id, store.name))
             except Exception:
                 azure_client_secret = None
 
+            aws_secret_access_key = serializer.validated_data.get('aws_secret_access_key', aws_secret_access_key)
             azure_client_secret = serializer.validated_data.get('azure_client_secret', azure_client_secret)
 
-            azure_values = [store.azure_client_id, store.azure_tenant_id, azure_client_secret]
-            if any(azure_values) and not all(azure_values):
+            aws_values = [store.aws_access_key_id, aws_secret_access_key]
+            if any(aws_values) and not all(aws_values):
+                    return Response(
+                        {'error': 'All AWS fields must be provided.'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+            az_values = [store.azure_client_id, store.azure_tenant_id, azure_client_secret]
+            if any(az_values) and not all(az_values):
                     return Response(
                         {'error': 'All Azure fields must be provided.'},
                         status=status.HTTP_400_BAD_REQUEST
                     )
 
             store.save()
+
+            if aws_secret_access_key:
+                put_secret(aws_secret_access_key_key(org_id, name), aws_secret_access_key)
 
             if azure_client_secret:
                 put_secret(azure_client_secret_key(org_id, name), azure_client_secret)
@@ -196,7 +220,10 @@ class StoreView(APIView):
                        name=store.name,
                        url=store.url,
                        org_id=store.org_id,
+                       aws_access_key_id=store.aws_access_key_id,
+                       aws_secret_access_key="*" * 8 if aws_secret_access_key else None,
                        azure_client_id=store.azure_client_id,
+                       azure_client_secret="*" * 8 if azure_client_secret else None,
                        azure_tenant_id=store.azure_tenant_id,
                        is_global=store.is_global,
                        method="PATCH",
@@ -253,6 +280,7 @@ class StoreView(APIView):
             # Delete the store
             store.delete()
 
+            delete_secret(aws_secret_access_key_key(org_id, name))
             delete_secret(azure_client_secret_key(org_id, name))
 
             logger.info("Store deleted",
