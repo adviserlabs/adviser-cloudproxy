@@ -46,6 +46,9 @@ if [[ $runMode == "dev" ]] ; then
 	uv run manage.py runserver 0.0.0.0:8000
 	echo " + Dev server started."
 else
+    echo " - Stopping Gunicorn, it will restart shortly"
+    pkill gunicorn || echo " x Gunicorn not already running."
+
 	echo " - Starting ACP API in production mode..."
 
 	# Ensure Django settings module is set
