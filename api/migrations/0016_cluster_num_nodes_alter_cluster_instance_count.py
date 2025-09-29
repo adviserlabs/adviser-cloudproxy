@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('api', '0014_alter_store_options_store_is_global'),
+        ('api', '0015_store_aws_access_key_id'),
     ]
 
     operations = [
