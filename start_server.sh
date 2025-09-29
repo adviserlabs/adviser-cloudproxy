@@ -26,9 +26,9 @@ source .env && export $(grep '^[^#=]\+=' .env | grep -o '^[^=]\+')
 
 # Restart Skypilot
 echo " - Stopping Skypilot, it will restart shortly"
-pkill "sky" || echo " x Skypilot API not already running."
+pkill -f sky || echo " x Skypilot API not already running."
 sleep 1
-pkill "sky" || echo " x Skypilot API not already running. Again."
+pkill -f sky || echo " x Skypilot API not already running. Again."
 
 # This needs to happen now wiht the .env credentials sourced above.
 # Also this is a good sanity check that Azure+AWS both have proper credentials.
@@ -46,8 +46,8 @@ if [[ $runMode == "dev" ]] ; then
 	uv run manage.py runserver 0.0.0.0:8000
 	echo " + Dev server started."
 else
-    echo " - Stopping Gunicorn, it will restart shortly"
-    pkill gunicorn || echo " x Gunicorn not already running."
+	echo " - Stopping Gunicorn, it will restart shortly"
+	pkill gunicorn || echo " x Gunicorn not already running."
 
 	echo " - Starting ACP API in production mode..."
 
