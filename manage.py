@@ -31,9 +31,6 @@ def main():
     """Run administrative tasks."""
     dotenv.load_dotenv()
 
-    # why?
-    print(os.environ.get("AUTH0_AUDIENCE"))
-
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "adviser_cloud_proxy.settings")
     try:
         from django.core.management import execute_from_command_line

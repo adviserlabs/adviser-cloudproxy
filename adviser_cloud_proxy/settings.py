@@ -15,6 +15,7 @@ pymysql.install_as_MySQLdb()
 
 from pathlib import Path
 import os
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -236,3 +237,14 @@ tempfile.tempdir = "/var/tmp/"
 os.environ['TMPDIR'] = "/var/tmp/"
 os.environ['TMP'] = "/var/tmp/"
 os.environ['TEMP'] = "/var/tmp/"
+
+# Disable Django request logging in favor of RequestLoggingMiddleware, which contains a request ID
+LOGGING = {
+    'version': 1,
+    'loggers': {
+        'django': {
+            'handlers': [],
+            'propagate': False,
+        },
+    },
+}

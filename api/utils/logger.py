@@ -88,7 +88,7 @@ def format_log_record(record: Dict[str, Any]) -> str:
     """Custom formatter for log records with request ID and structured data."""
     # Get request ID
     request_id = get_request_id()
-    request_suffix = f" (req:{request_id})" if request_id else ""
+    request_suffix = f" | request_id={request_id}" if request_id else ""
 
     # Base format - build the string directly instead of using .format()
     time_str = record["time"].strftime("%Y-%m-%d %H:%M:%S")

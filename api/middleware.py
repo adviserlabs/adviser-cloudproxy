@@ -1,6 +1,8 @@
-import time
 import threading
-from .utils.logger import get_structured_logger
+import time
+
+from api.utils.logger import get_structured_logger
+
 
 logger = get_structured_logger()
 
@@ -10,10 +12,6 @@ _local = threading.local()
 def get_current_request_id():
     """Get the current request ID from thread-local storage."""
     return getattr(_local, 'request_id', None)
-
-def set_current_request_id(request_id):
-    """Set the current request ID in thread-local storage."""
-    _local.request_id = request_id
 
 class RequestLoggingMiddleware:
     """Middleware to log request details and capture request ID."""
@@ -25,42 +23,33 @@ class RequestLoggingMiddleware:
         start_time = time.time()
 
         # Capture X-Request-ID header
-        request_id = request.headers.get('X-Request-ID')
-        set_current_request_id(request_id)
+        _local.request_id = request.headers.get('X-Request-ID')
 
         # Log the request path
-        logger.debug(
-            "REQUEST STARTED",
-            method=request.method,
-            path=request.path,
-            request_id=request_id,
-            user_agent=request.headers.get('User-Agent'),
-            remote_addr=request.META.get('REMOTE_ADDR')
-        )
-        logger.debug(
-            "REQUEST HEADERS",
-            method=request.method,
-            path=request.path,
-            request_id=request_id,
-            headers=dict(request.headers)
-        )
+        if not request.path == "/health/":
+            logger.debug(
+                "REQUEST STARTED",
+                method=request.method,
+                path=request.path,
+                headers=dict(request.headers),
+                remote_addr=request.META.get('REMOTE_ADDR'),
+            )
 
         # Process the request
         response = self.get_response(request)
 
         # Log response details
-        duration = time.time() - start_time
-        logger.debug(
-            "REQUEST FINISHED",
-            method=request.method,
-            path=request.path,
-            request_id=request_id,
-            status_code=response.status_code,
-            duration_seconds=round(duration, 2),
-            content_length=response.get('Content-Length')
-        )
+        if not (request.path == "/health/" and response.status_code == 200):
+            logger.debug(
+                "REQUEST FINISHED",
+                method=request.method,
+                path=request.path,
+                status_code=response.status_code,
+                duration_seconds=round(time.time() - start_time, 2),
+                content_length=response.get('Content-Length')
+            )
 
         # Clear request ID after request
-        set_current_request_id(None)
+        _local.request_id = None
 
         return response

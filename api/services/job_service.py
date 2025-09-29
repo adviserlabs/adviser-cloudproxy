@@ -1,10 +1,12 @@
 import os
-import logging
-from django.utils import timezone
-from ..models import Job, User
-from ..utils.status_constants import validate_job_status
 
-logger = logging.getLogger(__name__)
+from api.models import Job, User
+from api.utils.logger import get_structured_logger
+from api.utils.status_constants import validate_job_status
+from django.utils import timezone
+
+
+logger = get_structured_logger()
 
 class JobService:
     def __init__(self):
