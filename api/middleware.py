@@ -13,6 +13,10 @@ def get_current_request_id():
     """Get the current request ID from thread-local storage."""
     return getattr(_local, 'request_id', None)
 
+def set_current_request_id(request_id):
+    """Set the current request ID in thread-local storage."""
+    _local.request_id = request_id
+
 class RequestLoggingMiddleware:
     """Middleware to log request details and capture request ID."""
 
@@ -23,7 +27,7 @@ class RequestLoggingMiddleware:
         start_time = time.time()
 
         # Capture X-Request-ID header
-        _local.request_id = request.headers.get('X-Request-ID')
+        set_current_request_id(request.headers.get('X-Request-ID'))
 
         # Log the request path
         if not request.path == "/health/":
@@ -50,6 +54,6 @@ class RequestLoggingMiddleware:
             )
 
         # Clear request ID after request
-        _local.request_id = None
+        set_current_request_id(None)
 
         return response

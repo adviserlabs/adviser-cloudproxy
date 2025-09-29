@@ -25,10 +25,7 @@ if curl -s -f "$URL/api/health/" > /dev/null 2>&1; then
 else
     echo "❌ Service is not available at $URL"
     echo ""
-    echo "Please ensure the service is running with:"
-    echo "  python manage.py runserver"
-    echo "or"
-    echo "  ./start_server.sh"
+    echo "Please ensure the service is running with ./start_server.sh"
     exit 1
 fi
 

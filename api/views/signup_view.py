@@ -89,7 +89,7 @@ class SignupView(APIView):
             # Create user in Auth0 (if not already existing in Adviser DB)
             logger.info("Creating Auth0 user", user_email=user_email)
             try:
-                auth0_user_id = self._create_auth0_user(user_name, user_email, user_password)
+                auth0_user_id = self._create_auth0_user(logger, user_name, user_email, user_password)
                 logger.debug("Auth0 user created", user_email=user_email, auth0_user_id=auth0_user_id)
             except Exception as e:
                 if "user already exists" in str(e).lower():
@@ -109,7 +109,7 @@ class SignupView(APIView):
             if not stripe_customer:
                 logger.info("Creating Stripe customer", user_email=user_email)
                 try:
-                    stripe_customer = self._create_stripe_customer(user_name, user_email, auth0_user_id)
+                    stripe_customer = self._create_stripe_customer(logger, user_name, user_email, auth0_user_id)
                     logger.debug("Stripe customer created", user_email=user_email, stripe_customer_id=stripe_customer.id)
                 except Exception as e:
                     if "customer already exists" in str(e).lower() or "email already exists" in str(e).lower():
@@ -322,7 +322,7 @@ class SignupView(APIView):
             adviser_env = settings.ADVISER_ENV.lower()
             adviser_phase = settings.ADVISER_PHASE.upper()
 
-            if (("integration" in user_email.lower() or "staging" in user_email.lower()) and "adviser.sh" in user_email.lower() and adviser_env == "stage" and adviser_phase == "BETA"):
+            if "staging" in user_email.lower() and "adviser.sh" in user_email.lower() and adviser_env == "stage" and adviser_phase == "BETA":
                 user_status = "ACTIVE"
                 logger.info("Auto-activating integration user", user_email=user_email, adviser_env=adviser_env, adviser_phase=adviser_phase)
                 logger.debug("User status set", user_email=user_email, user_status=user_status)
@@ -361,7 +361,7 @@ class SignupView(APIView):
                     # Always try to verify email for integration users, whether new or existing
                     if auth0_user_id:
                         logger.info("Calling Auth0 email verification API", user_email=user_email, auth0_user_id=auth0_user_id)
-                        self._verify_auth0_user_email(auth0_user_id)
+                        self._verify_auth0_user_email(logger, auth0_user_id)
                         logger.info("Email auto-verified successfully for integration user", user_email=user_email)
                     else:
                         logger.error("Cannot auto-verify email - no Auth0 user ID available", user_email=user_email)
@@ -387,7 +387,7 @@ class SignupView(APIView):
             # Assign beta-user role if in beta phase (only for new users in Adviser DB)
             if settings.ADVISER_PHASE.upper() == "BETA":
                 try:
-                    self._assign_auth0_role(auth0_user_id, "Beta-User")
+                    self._assign_auth0_role(logger, auth0_user_id, "Beta-User")
                 except Exception as e:
                     logger.warning("Failed to assign beta role, continuing signup process", user_email=user_email, error=str(e))
 
@@ -440,7 +440,7 @@ class SignupView(APIView):
             logger.error("Error getting Auth0 management token", error=str(e))
             raise
 
-    def _create_auth0_user(self, name, email, password):
+    def _create_auth0_user(self, logger, name, email, password):
         """Create user in Auth0."""
         try:
             token = self._get_auth0_management_token(logger)

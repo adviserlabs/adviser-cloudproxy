@@ -112,7 +112,7 @@ class LoginView(APIView):
                     logger.info("User has PENDING status - checking Auth0 email verification", user_status="PENDING")
 
                     # Check Auth0 email verification and update status if verified
-                    updated_status = self._check_and_update_user_activation(email, user.id)
+                    updated_status = self._check_and_update_user_activation(logger, email, user.id)
                     if updated_status == "ACTIVE":
                         # Note: db_user.status is read-only, status is updated in database via _check_and_update_user_activation
                         logger.info("User status updated to ACTIVE during login", user_status="ACTIVE", operation="status_update")
@@ -197,7 +197,7 @@ class LoginView(APIView):
             logger.debug("Exception details", exception_type=e.__class__.__name__)
             return Response({"error": "Internal Server Error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    def _check_and_update_user_activation(self, email, user_id):
+    def _check_and_update_user_activation(self, logger, email, user_id):
         """Check Auth0 email verification and update user status if verified."""
         try:
             from ..utils import auth_utils

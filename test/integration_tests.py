@@ -16,7 +16,7 @@ class IntegrationTestConfig:
     """Configuration for integration tests"""
     def __init__(self):
         self.base_url = os.getenv('INTEGRATION_TEST_URL', 'http://localhost:8000')
-        today = datetime.now().strftime('%Y%m%d')
+        today = datetime.now().strftime('%Y%m%d%H%M%S')
         self.test_email = f"staging+{today}@adviser.sh"
         self.test_password = f"Pwd-{today}"
         self.test_name = "Integration Test User"
@@ -566,7 +566,7 @@ class FullWorkflowIntegrationTests(BaseIntegrationTest):
             print(f"❌ Skipping workflow tests - server connectivity failed: {str(e)}")
             raise Exception(f"Server connectivity failed: {str(e)}")
 
-        today = datetime.now().strftime('%Y%m%d')
+        today = datetime.now().strftime('%Y%m%d%H%M%S')
         cls.main_user_email = f"staging+{today}@adviser.sh"
         cls.main_user_password = f"Pwd-{today}"  # Format: Pwd-YYYYMMDD
         cls.invited_user_email = f"staginginvited+{today}@adviser.sh"

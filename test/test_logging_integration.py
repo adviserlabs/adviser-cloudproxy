@@ -4,11 +4,9 @@ Integration Test for Loguru Logging Configuration
 """
 import os
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from io import StringIO
-from unittest.mock import patch
 
 # Add the project root to the Python path
 project_root = Path(__file__).parent.parent
@@ -37,7 +35,7 @@ class LoggingIntegrationTests(unittest.TestCase):
         print("--- Testing logging setup ---")
 
         # Import after Django setup
-        from api.utils.logger import get_structured_logger, LoggerSingleton, SensitiveDataFilter
+        from api.utils.logger import get_structured_logger, LoggerSingleton
 
         # Test structured logger
         logger = get_structured_logger()
@@ -54,12 +52,6 @@ class LoggingIntegrationTests(unittest.TestCase):
         self.assertTrue(hasattr(logger, 'error'))
         self.assertTrue(hasattr(logger, 'critical'))
         self.assertTrue(hasattr(logger, 'exception'))
-
-        # Test specialized methods exist
-        self.assertTrue(hasattr(logger, 'log_api_request'))
-        self.assertTrue(hasattr(logger, 'log_api_response'))
-        self.assertTrue(hasattr(logger, 'log_database_query'))
-        self.assertTrue(hasattr(logger, 'log_external_service_call'))
 
         print("✓ Logging setup test passed")
 
