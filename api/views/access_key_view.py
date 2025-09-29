@@ -15,8 +15,6 @@ from ..middlewares.check_activated_user import check_activated_user
 from ..models import User
 
 
-logger = get_structured_logger()
-
 class AccessKeyView(APIView):
     """
     Get AWS credentials for the authenticated user.
@@ -33,22 +31,23 @@ class AccessKeyView(APIView):
     @method_decorator(check_activated_user)
     @method_decorator(check_payment_info)
     def get(self, request):
-        # Debug authentication information
-        logger.debug("Auth type", auth_type=type(request.auth), endpoint="/api/v1/access-key", method="GET")
-        logger.debug("Auth content", auth_content=request.auth, endpoint="/api/v1/access-key", method="GET")
-        logger.debug("User type", user_type=type(request.user), endpoint="/api/v1/access-key", method="GET")
-        logger.debug("User content", user_content=request.user, endpoint="/api/v1/access-key", method="GET")
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
 
-        # Get user ID from request using helper function
-        user_id = get_user_id_from_request(request)
-        logger.debug("User ID extracted", user_id=user_id, endpoint="/api/v1/access-key", method="GET")
+        # Debug authentication information
+        logger.debug("Auth type", auth_type=type(request.auth))
+        logger.debug("Auth content", auth_content=request.auth)
+        logger.debug("User type", user_type=type(request.user))
+        logger.debug("User content", user_content=request.user)
+
+        user_id = get_user_id_from_request(logger, request)
 
         # Get the user's organization from the database using Django ORM
         try:
-            user = User.objects.select_related('org').get(id=user_id)
-            org = user.org
-        except User.DoesNotExist:
-            logger.error("User not found", user_id=user_id, endpoint="/api/v1/adviser/run", method="POST")
+            org = User.objects.select_related('org').get(id=user_id).org
+            logger.context(org_id=org.id, user_id=user_id)
+        except User.DoesNotExist as e:
+            logger.error("User not found", error=str(e), user_id=user_id)
             return Response({"error": "User not found"}, status=status.HTTP_404_NOT_FOUND)
 
         try:
@@ -57,8 +56,8 @@ class AccessKeyView(APIView):
             return Response(serializer.data)
         except Exception as e:
             # Log the detailed error with traceback
-            logger.error("Failed to get AWS credentials", user_id=user_id, error=str(e), endpoint="/api/v1/access-key", method="GET")
-            logger.error("Traceback", user_id=user_id, traceback=traceback.format_exc(), endpoint="/api/v1/access-key", method="GET")
+            logger.error("Failed to get AWS credentials", error=str(e))
+            logger.error("Traceback", traceback=traceback.format_exc())
             return Response(
                 {"error": f"Failed to get AWS credentials: {str(e)}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR

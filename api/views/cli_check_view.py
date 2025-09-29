@@ -7,7 +7,6 @@ import traceback
 from ..utils.logger import get_structured_logger
 from ..serializers import CliCheckRequestSerializer, CliCheckResponseSerializer
 
-logger = get_structured_logger()
 
 class CliCheckView(APIView):
     """CLI version check endpoint that compares build date with current time."""
@@ -16,6 +15,9 @@ class CliCheckView(APIView):
 
     def _check_build_date(self, request):
         """Common logic for checking build date from either GET params or POST body."""
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
         try:
             # Try to get build_date from query params first (GET), then from request body (POST)
             build_date_str = request.query_params.get('build_date')
@@ -55,8 +57,8 @@ class CliCheckView(APIView):
             return Response({"status": cli_status}, status=status.HTTP_200_OK)
 
         except Exception as e:
-            logger.error("Error in CliCheckView", error=str(e), endpoint="/api/v1/cli/check", method=request.method)
-            logger.error("CliCheckView traceback", traceback=traceback.format_exc(), endpoint="/api/v1/cli/check", method=request.method)
+            logger.error("Error in CliCheckView", error=str(e))
+            logger.error("CliCheckView traceback", traceback=traceback.format_exc())
             return Response(
                 f"Internal server error: {str(e)}",
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR

@@ -224,74 +224,34 @@ class StructuredLogger:
 
     def __init__(self):
         self.logger = _logger_instance
+        self.c: dict[str, Any] = {}
 
     def debug(self, message: str, **kwargs):
         """Log debug message with structured data."""
-        self.logger.debug(message, **kwargs)
+        self.logger.debug(message, **{**self.c, **kwargs})
 
     def info(self, message: str, **kwargs):
         """Log info message with structured data."""
-        self.logger.info(message, **kwargs)
+        self.logger.info(message, **{**self.c, **kwargs})
 
     def warning(self, message: str, **kwargs):
         """Log warning message with structured data."""
-        self.logger.warning(message, **kwargs)
+        self.logger.warning(message, **{**self.c, **kwargs})
 
     def error(self, message: str, **kwargs):
         """Log error message with structured data."""
-        self.logger.error(message, **kwargs)
+        self.logger.error(message, **{**self.c, **kwargs})
 
     def critical(self, message: str, **kwargs):
         """Log critical message with structured data."""
-        self.logger.critical(message, **kwargs)
+        self.logger.critical(message, **{**self.c, **kwargs})
 
     def exception(self, message: str, **kwargs):
         """Log exception with traceback and structured data."""
-        self.logger.exception(message, **kwargs)
+        self.logger.exception(message, **{**self.c, **kwargs})
 
-    def log_api_request(self, method: str, endpoint: str, user_id: Optional[str] = None, **kwargs):
-        """Log API request with structured data."""
-        self.logger.info(
-            f"API Request: {method} {endpoint}",
-            method=method,
-            endpoint=endpoint,
-            user_id=user_id,
-            **kwargs
-        )
-
-    def log_api_response(self, method: str, endpoint: str, status_code: int, duration_ms: float, **kwargs):
-        """Log API response with structured data."""
-        self.logger.info(
-            f"API Response: {method} {endpoint} - {status_code} ({duration_ms:.2f}ms)",
-            method=method,
-            endpoint=endpoint,
-            status_code=status_code,
-            duration_ms=duration_ms,
-            **kwargs
-        )
-
-    def log_database_query(self, query_type: str, table: str, duration_ms: float, **kwargs):
-        """Log database query with structured data."""
-        self.logger.debug(
-            f"DB Query: {query_type} on {table} ({duration_ms:.2f}ms)",
-            query_type=query_type,
-            table=table,
-            duration_ms=duration_ms,
-            **kwargs
-        )
-
-    def log_external_service_call(self, service: str, endpoint: str, method: str, status_code: int, duration_ms: float, **kwargs):
-        """Log external service call with structured data."""
-        self.logger.info(
-            f"External Service: {service} {method} {endpoint} - {status_code} ({duration_ms:.2f}ms)",
-            service=service,
-            endpoint=endpoint,
-            method=method,
-            status_code=status_code,
-            duration_ms=duration_ms,
-            **kwargs
-        )
-
+    def context(self, **kwargs):
+        self.c.update(kwargs)
 
 # Backward compatibility - expose the logger as before
 class LoggerSingleton:

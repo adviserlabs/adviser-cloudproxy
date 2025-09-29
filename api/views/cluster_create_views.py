@@ -52,34 +52,38 @@ class ClusterCreateView(APIView):
         ]
     )
     def post(self, request):
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
         serializer = ClusterCreateSerializer(data=request.data)
         if not serializer.is_valid():
+            logger.error(str(serializer.errors))
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         cluster_info = serializer.validated_data
-        logger = get_structured_logger()
-        user_id = get_user_id_from_request(request)
-        logger.info("Cluster info received", cluster_info=cluster_info, user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
+        logger.info("Cluster info received", cluster_info=cluster_info)
+
+        user_id = get_user_id_from_request(logger, request)
 
         # Get the user's organization from the database using Django ORM
         try:
-            user = User.objects.select_related('org').get(id=user_id)
-            org = user.org
+            org = User.objects.select_related('org').get(id=user_id).org
+            logger.context(org_id=org.id, user_id=user_id)
         except User.DoesNotExist:
-            logger.error("User not found", user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
+            logger.error("User not found", user_id=user_id)
             return Response({"error": "User not found"}, status=status.HTTP_404_NOT_FOUND)
 
         # Get AWS credentials from local service
         try:
             # DEBUG: Log the authenticated user details
             if settings.DEBUG:
-                logger.debug("CLUSTER_CREATE - Authenticated user details", user_id=user_id, jwt_sub=getattr(request.auth, 'payload', {}).get('sub', 'N/A'), endpoint="/api/v1/clusters/create", method="POST")
-                logger.debug("CLUSTER_CREATE - About to lookup credentials", user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
+                logger.debug("CLUSTER_CREATE - Authenticated user details", jwt_sub=getattr(request.auth, 'payload', {}).get('sub', 'N/A'))
+                logger.debug("CLUSTER_CREATE - About to lookup credentials")
 
             aws_credentials = aws_service.get_aws_credentials(org)
-            logger.info("AWS credentials retrieved", org_id=org.id, endpoint="/api/v1/clusters/create", method="POST")
+            logger.info("AWS credentials retrieved")
         except Exception as e:
-            logger.error("Failed to get AWS credentials", org_id=org.id, error=str(e), endpoint="/api/v1/clusters/create", method="POST")
+            logger.error("Failed to get AWS credentials", error=str(e))
             return Response({"error": "Failed to get AWS credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
         # Get Azure credentials from local service
@@ -88,14 +92,11 @@ class ClusterCreateView(APIView):
 
             # DEBUG: Log the organization and subscription details
             logger.debug("CLUSTER_CREATE - Retrieved Azure credentials",
-                        org_id=org.id,
                         azure_subscription_id=azure_credentials.get('azureSubscriptionId', 'N/A'),
                         azure_client_id=azure_credentials.get('azureClientId', 'N/A'),
-                        operation="azure_credentials_retrieved",
-                        endpoint="/api/v1/clusters/create",
-                        method="POST")
+                        operation="azure_credentials_retrieved")
         except Exception as e:
-            logger.error("Failed to get Azure credentials", org_id=org.id, error=str(e), endpoint="/api/v1/clusters/create", method="POST")
+            logger.error("Failed to get Azure credentials", error=str(e))
             return Response({"error": "Failed to get Azure credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
         env_vars = {
@@ -117,13 +118,10 @@ class ClusterCreateView(APIView):
 
         # DEBUG: Log the environment variables being set
         logger.debug("CLUSTER_CREATE - Environment variables being set",
-                    user_id=user_id,
                     subprocess_azure_subscription_id_from_db=env_vars['AZURE_SUBSCRIPTION_ID'],
                     parent_process_azure_cust_sub_env=os.environ.get('AZURE_CUST_SUB', 'NOT_SET'),
                     parent_process_azure_subscription_id_env=os.environ.get('AZURE_SUBSCRIPTION_ID', 'NOT_SET'),
-                    operation="env_vars_setup",
-                    endpoint="/api/v1/clusters/create",
-                    method="POST")
+                    operation="env_vars_setup")
 
         try:
             cluster = cluster_service.create_cluster(
@@ -138,11 +136,11 @@ class ClusterCreateView(APIView):
                 image_id=cluster_info.get('image_id', None),
                 short_name=cluster_info.get('short_name', None),
             )
-            logger.info("Cluster to be created", cluster=cluster, user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
+            logger.info("Cluster to be created", cluster=cluster)
             cluster_id = cluster['id']
             cluster_name = cluster['name']
         except Exception as e:
-            logger.error("Failed to create cluster", user_id=user_id, error=str(e), endpoint="/api/v1/clusters/create", method="POST")
+            logger.error("Failed to create cluster", error=str(e))
             return Response({"error": "Failed to create cluster"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
         # Save the uploaded zip file
@@ -159,7 +157,7 @@ class ClusterCreateView(APIView):
 
         def on_process_complete(exit_code):
             # This function will be called after the process completes
-            logger.info("Cluster creation process completed", cluster_name=cluster_name, cluster_id=cluster_id, user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
+            logger.info("Cluster creation process completed", cluster_name=cluster_name, cluster_id=cluster_id)
 
             if exit_code != 0:
                 new_status = "DELETED"
@@ -168,10 +166,10 @@ class ClusterCreateView(APIView):
 
             # Update the cluster status in the local database
             try:
-                cluster_service.update_cluster_status(cluster_id, new_status)
-                logger.info("Cluster status updated", cluster_id=cluster_id, new_status=new_status, user_id=user_id, endpoint="/api/v1/clusters/create", method="POST")
+                cluster_service.update_cluster_status(logger, cluster_id, new_status)
+                logger.info("Cluster status updated", cluster_id=cluster_id, new_status=new_status)
             except Exception as e:
-                logger.error("Failed to update cluster status", cluster_id=cluster_id, new_status=new_status, user_id=user_id, error=str(e), endpoint="/api/v1/clusters/create", method="POST")
+                logger.error("Failed to update cluster status", cluster_id=cluster_id, new_status=new_status, error=str(e))
 
         def log_stream():
             # Build command with optional parameters
@@ -190,13 +188,10 @@ class ClusterCreateView(APIView):
             # DEBUG: Log final subprocess environment
             final_env = {**os.environ, **env_vars}
             logger.debug("CLUSTER_CREATE - Final subprocess environment",
-                        user_id=user_id,
                         final_azure_subscription_id=final_env.get('AZURE_SUBSCRIPTION_ID'),
                         final_azure_cust_sub=final_env.get('AZURE_CUST_SUB'),
                         cluster_name=cluster_name,
-                        operation="subprocess_final_env",
-                        endpoint="/api/v1/clusters/create",
-                        method="POST")
+                        operation="subprocess_final_env")
 
             process = subprocess.Popen(
                 cmd,

@@ -9,12 +9,10 @@ from rest_framework import status
 from drf_spectacular.utils import extend_schema, OpenApiResponse
 from django.utils.decorators import method_decorator
 from api.middlewares.check_activated_user import check_activated_user
-from ..utils.logger import get_structured_logger
+from ..utils.logger import StructuredLogger, get_structured_logger
 from ..models import User
 from ..serializers.invite_serializer import InviteRequestSerializer, InviteResponseSerializer
 
-
-logger = get_structured_logger()
 
 class InviteView(APIView):
     """Endpoint to invite new users to the organization."""
@@ -32,9 +30,13 @@ class InviteView(APIView):
     )
     @method_decorator(check_activated_user)
     def post(self, request):
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
         """Handle the invite user request."""
         serializer = InviteRequestSerializer(data=request.data)
         if not serializer.is_valid():
+            logger.error(str(serializer.errors))
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         name = serializer.validated_data.get('name')
@@ -47,12 +49,14 @@ class InviteView(APIView):
             # Get the user and organization using Django ORM
             try:
                 user = User.objects.select_related('org').get(id=user_id)
-            except User.DoesNotExist:
+                logger.context(org_id=user.org.id, user_id=user_id)
+            except User.DoesNotExist as e:
+                logger.error("User not found", user_id=user_id, error=str(e))
                 return Response({"error": "User not found"}, status=status.HTTP_404_NOT_FOUND)
 
             # Check if the user is an admin (admin_email matches user email)
             if user.email != user.org.admin_email:
-                logger.error("User is not an admin of their organization", user_id=user_id, user_email=user.email, org_admin_email=user.org.admin_email, endpoint="/api/v1/invite", method="POST")
+                logger.error("User is not an admin of their organization", user_email=user.email, org_admin_email=user.org.admin_email)
                 return Response(
                     {"error": "Only organization admins can invite new users"},
                     status=status.HTTP_403_FORBIDDEN
@@ -60,10 +64,8 @@ class InviteView(APIView):
 
             # Check if the invited user already exists
             if User.objects.filter(email=email).exists():
-                return Response(
-                    {"error": "A user with this email address already exists"},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+                logger.error("A user with this email address already exists", email=email)
+                return Response({"error": "A user with this email address already exists"}, status=status.HTTP_400_BAD_REQUEST)
 
             # Generate a random password for the new user
             pwd_letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
@@ -76,7 +78,7 @@ class InviteView(APIView):
                 f"{settings.AUTH0_ISSUER}/api/v2/users",
                 headers={
                     "Content-Type": "application/json",
-                    "Authorization": f"Bearer {self._get_auth0_management_token()}"
+                    "Authorization": f"Bearer {self._get_auth0_management_token(logger)}"
                 },
                 json={
                     "email": email,
@@ -88,7 +90,7 @@ class InviteView(APIView):
             )
 
             if auth0_response.status_code >= 400:
-                logger.error("Auth0 user creation failed", user_id=user_id, invite_email=email, status_code=auth0_response.status_code, response_text=auth0_response.text, endpoint="/api/v1/invite", method="POST")
+                logger.error("Auth0 user creation failed", invite_email=email, status_code=auth0_response.status_code, response_text=auth0_response.text)
                 return Response(
                     {"error": "Failed to create user in Auth0", "details": auth0_response.json()},
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -103,12 +105,12 @@ class InviteView(APIView):
 
             if ("staging" in email.lower() and "adviser.sh" in email.lower() and
                 adviser_env == "stage" and adviser_phase == "BETA"):
-                logger.info("Auto-verifying email for integration test invited user", inviter_user_id=user_id, invite_email=email, endpoint="/api/v1/invite", method="POST")
+                logger.info("Auto-verifying email for integration test invited user", invite_email=email)
                 try:
-                    self._verify_auth0_user_email(new_user_id)
-                    logger.info("Email verified successfully for integration invited user", inviter_user_id=user_id, invite_email=email, endpoint="/api/v1/invite", method="POST")
+                    self._verify_auth0_user_email(logger, new_user_id)
+                    logger.info("Email verified successfully for integration invited user", invite_email=email)
                 except Exception as e:
-                    logger.warning("Failed to verify email for integration invited user, continuing invite process", inviter_user_id=user_id, invite_email=email, error=str(e), endpoint="/api/v1/invite", method="POST")
+                    logger.warning("Failed to verify email for integration invited user, continuing invite process", invite_email=email, error=str(e))
 
             # Send password reset email to the user
             reset_response = requests.post(
@@ -121,7 +123,7 @@ class InviteView(APIView):
             )
 
             if reset_response.status_code >= 400:
-                logger.error("Password reset email failed", inviter_user_id=user_id, invite_email=email, status_code=reset_response.status_code, response_text=reset_response.text, endpoint="/api/v1/invite", method="POST")
+                logger.error("Password reset email failed", invite_email=email, status_code=reset_response.status_code, response_text=reset_response.text)
                 # Continue anyway as the user was created - we can handle this error differently if needed
 
             # Create user in the database using Django ORM
@@ -150,10 +152,10 @@ class InviteView(APIView):
             }, status=status.HTTP_200_OK)
 
         except Exception as e:
-            logger.error("Error inviting user", inviter_user_id=user_id, invite_email=email, error=str(e), endpoint="/api/v1/invite", method="POST")
+            logger.error("Error inviting user", invite_email=email, error=str(e))
             return Response({"error": "Internal Server Error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    def _get_auth0_management_token(self):
+    def _get_auth0_management_token(self, logger):
         """Get Auth0 Management API token."""
         try:
             response = requests.post(
@@ -167,15 +169,15 @@ class InviteView(APIView):
             )
 
             if response.status_code >= 400:
-                logger.error("Auth0 management token request failed", status_code=response.status_code, response_text=response.text, endpoint="/api/v1/invite", method="POST")
+                logger.error("Auth0 management token request failed", status_code=response.status_code, response_text=response.text)
                 raise Exception("Failed to get Auth0 management token")
 
             return response.json()["access_token"]
         except Exception as e:
-            logger.error("Error getting Auth0 management token", error=str(e), endpoint="/api/v1/invite", method="POST")
+            logger.error("Error getting Auth0 management token", error=str(e))
             raise
 
-    def _verify_auth0_user_email(self, user_id):
+    def _verify_auth0_user_email(self, logger: StructuredLogger, user_id):
         """Mark Auth0 user email as verified."""
         try:
             token = self._get_auth0_management_token()
@@ -192,12 +194,12 @@ class InviteView(APIView):
             )
 
             if response.status_code >= 400:
-                logger.error("Auth0 email verification failed", user_id=user_id, status_code=response.status_code, response_text=response.text, endpoint="/api/v1/invite", method="POST")
+                logger.error("Auth0 email verification failed", status_code=response.status_code, response_text=response.text)
                 raise Exception(f"Failed to verify Auth0 user email: {response.text}")
 
-            logger.debug("Auth0 user email verified successfully", user_id=user_id, endpoint="/api/v1/invite", method="POST")
+            logger.debug("Auth0 user email verified successfully")
             return True
 
         except Exception as e:
-            logger.error("Error verifying Auth0 user email", user_id=user_id, error=str(e), endpoint="/api/v1/invite", method="POST")
+            logger.error("Error verifying Auth0 user email", error=str(e))
             raise

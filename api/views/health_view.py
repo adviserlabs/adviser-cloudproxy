@@ -7,7 +7,6 @@ import traceback
 from ..utils.logger import get_structured_logger
 from ..utils import get_user_id_from_request
 
-logger = get_structured_logger()
 
 class HealthCheckView(APIView):
     """Simple health check endpoint that returns 200 OK."""
@@ -30,6 +29,9 @@ class AuthDebugView(APIView):
         responses={200: {"type": "object"}}
     )
     def get(self, request):
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
         try:
             # Gather authentication details for debugging
             auth_info = {}
@@ -41,7 +43,7 @@ class AuthDebugView(APIView):
             auth_info["user_str"] = str(request.user)
 
             # Get user ID using the helper
-            user_id = get_user_id_from_request(request)
+            user_id = get_user_id_from_request(logger, request)
             auth_info["extracted_user_id"] = user_id
 
             # More detailed inspection
@@ -57,9 +59,6 @@ class AuthDebugView(APIView):
             # Return all the debugging info
             return Response(auth_info)
         except Exception as e:
-            logger.error("Error in AuthDebugView", error=str(e), endpoint="/api/v1/auth/debug", method="GET")
-            logger.error("AuthDebugView traceback", traceback=traceback.format_exc(), endpoint="/api/v1/auth/debug", method="GET")
-            return Response({
-                "error": f"Error debugging auth: {str(e)}",
-                "traceback": traceback.format_exc()
-            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            logger.error("Error in AuthDebugView", error=str(e))
+            logger.error("AuthDebugView traceback", traceback=traceback.format_exc())
+            return Response({"error": "Error debugging auth", "traceback": traceback.format_exc()}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

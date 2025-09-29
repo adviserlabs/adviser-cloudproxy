@@ -36,7 +36,7 @@ def check_payment_info(view_func):
                 status=status.HTTP_403_FORBIDDEN
             )
         permissions = token_payload.get("permissions", [])
-        user_id = get_user_id_from_request(request)
+        user_id = get_user_id_from_request(logger, request)
         logger.info("User payment info check initiated", extra={
             "operation": "check_payment_info",
             "middleware": "check_payment_info",

@@ -13,8 +13,6 @@ from ..middlewares.check_activated_user import check_activated_user
 from django.utils.decorators import method_decorator
 
 
-logger = get_structured_logger()
-
 class OrganizationPaymentMethodView(APIView):
     """Endpoint to manage payment methods for an organization."""
     permission_classes = [IsAuthenticated]
@@ -31,17 +29,22 @@ class OrganizationPaymentMethodView(APIView):
     @method_decorator(check_activated_user)
     def get(self, request):
         """Get all payment methods for the current organization."""
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
         user_id = request.user.id
 
         try:
             # Get user's organization using Django ORM
             try:
-                user = User.objects.select_related('org').get(id=user_id)
-            except User.DoesNotExist:
+                org = User.objects.select_related('org').get(id=user_id).org
+                logger.context(org_id=org.id, user_id=user_id)
+            except User.DoesNotExist as e:
+                logger.error("User not found", error=str(e), user_id=user_id)
                 return Response({"error": "User not found"}, status=status.HTTP_404_NOT_FOUND)
 
             # Get the organization's Stripe customer ID
-            stripe_customer_id = user.org.stripe_customer_id
+            stripe_customer_id = org.stripe_customer_id
 
             if not stripe_customer_id:
                 # If the organization doesn't have a Stripe customer ID, return empty list
@@ -71,7 +74,6 @@ class OrganizationPaymentMethodView(APIView):
             logger.error(
                 "Error getting payment methods",
                 error=str(e),
-                user_id=user_id,
                 stripe_customer_id=stripe_customer_id if 'stripe_customer_id' in locals() else None
             )
             return Response({"error": "Internal Server Error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -91,8 +93,12 @@ class OrganizationPaymentMethodView(APIView):
     @method_decorator(check_activated_user)
     def post(self, request):
         """Create a new payment method for the current organization."""
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
         serializer = PaymentMethodRequestSerializer(data=request.data)
         if not serializer.is_valid():
+            logger.error(str(serializer.errors))
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         card_number = serializer.validated_data.get('card_number')
@@ -109,12 +115,14 @@ class OrganizationPaymentMethodView(APIView):
             # Get user's organization using Django ORM
             try:
                 user = User.objects.select_related('org').get(id=user_id)
-            except User.DoesNotExist:
+                logger.context(org_id=user.org.id, user_id=user_id)
+            except User.DoesNotExist as e:
+                logger.error("User not found", user_id=user_id, error=str(e))
                 return Response({"error": "User not found"}, status=status.HTTP_404_NOT_FOUND)
 
             # Check if the user is an admin (admin_email matches user email)
             if user.email != user.org.admin_email:
-                logger.error("User is not an admin of their organization", user_id=user_id, user_email=user.email, org_id=user.org.id, org_name=user.org.name, admin_email=user.org.admin_email)
+                logger.error("User is not an admin of their organization", user_email=user.email, org_name=user.org.name, admin_email=user.org.admin_email)
                 return Response(
                     {"error": "Only organization admins can add payment methods"},
                     status=status.HTTP_403_FORBIDDEN
@@ -137,12 +145,13 @@ class OrganizationPaymentMethodView(APIView):
                 user.org.stripe_customer_id = stripe_customer_id
                 user.org.save()
 
-                logger.info("Created Stripe customer for organization", org_id=user.org.id, org_name=user.org.name, stripe_customer_id=stripe_customer_id, user_id=user_id)
+                logger.info("Created Stripe customer for organization", org_name=user.org.name, stripe_customer_id=stripe_customer_id)
 
             # Check if the organization already has a payment method
             payment_methods = stripe_service.list_payment_methods(stripe_customer_id)
 
             if payment_methods.data:
+                logger.error("Organization already has a payment method. Only one is allowed.")
                 return Response(
                     {"error": "Organization already has a payment method. Only one is allowed."},
                     status=status.HTTP_409_CONFLICT
@@ -172,8 +181,6 @@ class OrganizationPaymentMethodView(APIView):
             logger.error(
                 "Card error during payment method creation",
                 error=str(e),
-                user_id=user_id,
-                org_id=user_data["org_id"] if 'user_data' in locals() else None,
                 stripe_customer_id=stripe_customer_id if 'stripe_customer_id' in locals() else None
             )
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
@@ -182,8 +189,6 @@ class OrganizationPaymentMethodView(APIView):
             logger.error(
                 "Stripe API error during payment method creation",
                 error=str(e),
-                user_id=user_id,
-                org_id=user_data["org_id"] if 'user_data' in locals() else None,
                 stripe_customer_id=stripe_customer_id if 'stripe_customer_id' in locals() else None
             )
             return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -191,8 +196,6 @@ class OrganizationPaymentMethodView(APIView):
             logger.error(
                 "Error creating payment method",
                 error=str(e),
-                user_id=user_id,
-                org_id=user_data["org_id"] if 'user_data' in locals() else None,
                 stripe_customer_id=stripe_customer_id if 'stripe_customer_id' in locals() else None
             )
             return Response({"error": "Internal Server Error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

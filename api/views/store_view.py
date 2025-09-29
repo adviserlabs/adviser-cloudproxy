@@ -11,8 +11,6 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 
-logger = get_structured_logger()
-
 class StoreView(APIView):
     """Store cloud storage URLs, such as AWS S3 or Azure Blob Storage."""
     permission_classes = [IsAuthenticated]
@@ -26,18 +24,18 @@ class StoreView(APIView):
     )
     def get(self, request):
         """List all stores in the organization."""
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
         try:
             # Get organization ID from request
-            org_id = get_org_id_from_request(request)
+            org_id = get_org_id_from_request(logger, request)
+            logger.context(org_id=org_id)
 
             # Get all stores for this organization
             stores = Store.objects.filter(org_id=org_id).order_by('name')
 
-            logger.info("Stores listed",
-                       store_count=len(stores),
-                       org_id=org_id,
-                       method="GET",
-                       endpoint="/api/v1/store")
+            logger.info("Stores listed", store_count=len(stores))
 
             # Serialize the stores
             stores = [vars(store) for store in stores]
@@ -49,10 +47,7 @@ class StoreView(APIView):
             return Response(response_serializer.data, status=status.HTTP_200_OK)
 
         except Exception as e:
-            logger.error("Error in store GET endpoint",
-                        error=str(e),
-                        method="GET",
-                        endpoint="/api/v1/store")
+            logger.error("Error in store GET endpoint", error=str(e))
             return Response(
                 {'error': 'Internal server error'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -70,9 +65,13 @@ class StoreView(APIView):
     )
     def post(self, request):
         """Store a name and URL pair."""
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
         try:
             serializer = StorePostSerializer(data=request.data)
             if not serializer.is_valid():
+                logger.error(str(serializer.errors))
                 return Response(
                     serializer.errors,
                     status=status.HTTP_400_BAD_REQUEST
@@ -83,7 +82,9 @@ class StoreView(APIView):
 
             store = None
             try:
-                org_id = get_org_id_from_request(request)
+                org_id = get_org_id_from_request(logger, request)
+                logger.context(org_id=org_id)
+
                 store = Store.objects.create(
                     name=name,
                     url=serializer.validated_data['url'],
@@ -110,14 +111,11 @@ class StoreView(APIView):
             logger.info("Store created",
                        name=store.name,
                        url=store.url,
-                       org_id=store.org_id,
                        aws_access_key_id=serializer.validated_data.get('aws_access_key_id', None),
                        aws_secret_access_key="*" * 8 if aws_secret_access_key else None,
                        azure_client_id=store.azure_client_id,
                        azure_client_secret="*" * 8 if azure_client_secret else None,
-                       azure_tenant_id=store.azure_tenant_id,
-                       method="POST",
-                       endpoint="/api/v1/store")
+                       azure_tenant_id=store.azure_tenant_id)
 
             response_data = vars(store)
             del response_data['org_id']
@@ -126,10 +124,7 @@ class StoreView(APIView):
             return Response(response_serializer.data, status=status.HTTP_200_OK)
 
         except Exception as e:
-            logger.error("Error in store endpoint",
-                        error=str(e),
-                        method="POST",
-                        endpoint="/api/v1/store")
+            logger.error("Error in store endpoint", error=str(e))
             return Response(
                 {"error": "Internal server error"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -147,6 +142,9 @@ class StoreView(APIView):
     )
     def patch(self, request):
         """Update a store's URL by name."""
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
         try:
             # Get name from query parameter
             name = request.query_params.get('name')
@@ -158,13 +156,14 @@ class StoreView(APIView):
 
             serializer = StorePatchSerializer(data=request.data)
             if not serializer.is_valid():
+                logger.error(str(serializer.errors))
                 return Response(
                     serializer.errors,
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
             # Get organization ID from request
-            org_id = get_org_id_from_request(request)
+            org_id = get_org_id_from_request(logger, request)
 
             # Find the store by name and org_id
             try:
@@ -219,15 +218,12 @@ class StoreView(APIView):
             logger.info("Store updated",
                        name=store.name,
                        url=store.url,
-                       org_id=store.org_id,
                        aws_access_key_id=store.aws_access_key_id,
                        aws_secret_access_key="*" * 8 if aws_secret_access_key else None,
                        azure_client_id=store.azure_client_id,
                        azure_client_secret="*" * 8 if azure_client_secret else None,
                        azure_tenant_id=store.azure_tenant_id,
-                       is_global=store.is_global,
-                       method="PATCH",
-                       endpoint="/api/v1/store")
+                       is_global=store.is_global)
 
             response_data = vars(store)
             del response_data['org_id']
@@ -236,10 +232,7 @@ class StoreView(APIView):
             return Response(response_serializer.data, status=status.HTTP_200_OK)
 
         except Exception as e:
-            logger.error("Error in store PATCH endpoint",
-                        error=str(e),
-                        method="PATCH",
-                        endpoint="/api/v1/store")
+            logger.error("Error in store PATCH endpoint", error=str(e))
             return Response(
                 {"error": "Internal server error"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
@@ -256,6 +249,9 @@ class StoreView(APIView):
     )
     def delete(self, request):
         """Delete a store by name."""
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
         try:
             # Get name from query parameter
             name = request.query_params.get('name')
@@ -266,7 +262,8 @@ class StoreView(APIView):
                 )
 
             # Get organization ID from request
-            org_id = get_org_id_from_request(request)
+            org_id = get_org_id_from_request(logger, request)
+            logger.context(org_id=org_id)
 
             # Find the store by name and org_id
             try:
@@ -283,19 +280,12 @@ class StoreView(APIView):
             delete_secret(aws_secret_access_key_key(org_id, name))
             delete_secret(azure_client_secret_key(org_id, name))
 
-            logger.info("Store deleted",
-                       name=name,
-                       org_id=org_id,
-                       method="DELETE",
-                       endpoint="/api/v1/store")
+            logger.info("Store deleted", name=name)
 
             return Response(status=status.HTTP_204_NO_CONTENT)
 
         except Exception as e:
-            logger.error("Error in store DELETE endpoint",
-                        error=str(e),
-                        method="DELETE",
-                        endpoint="/api/v1/store")
+            logger.error("Error in store DELETE endpoint", error=str(e))
             return Response(
                 {'error': 'Internal server error'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR

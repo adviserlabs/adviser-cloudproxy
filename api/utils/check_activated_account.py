@@ -248,7 +248,7 @@ def check_activated_account(view_func):
                 return JsonResponse({"error": "Failed to check AWS account status"}, status=500)
 
         except User.DoesNotExist:
-            logger.error("User not found in database", operation="account_activation", service="database", user_id=user_id)
+            logger.error("User not found", operation="account_activation", service="database", user_id=user_id)
             return JsonResponse({"error": "User not found"}, status=400)
         except Exception as e:
             logger.error("Error in account activation check", operation="account_activation", service="auth", user_id=user_id, error=str(e))

@@ -10,8 +10,6 @@ from ..utils.logger import get_structured_logger
 from ..utils.common_utils import strip_organization_prefix
 
 
-logger = get_structured_logger()
-
 class AuthCheckView(APIView):
     """Simple auth check endpoint that returns 200 OK if auth'd."""
     permission_classes = [IsAuthenticated]
@@ -65,15 +63,18 @@ class LoginView(APIView):
         }
     )
     def post(self, request):
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
         serializer = LoginRequestSerializer(data=request.data)
         if not serializer.is_valid():
+            logger.error(str(serializer.errors))
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         email = serializer.validated_data.get('email')
         password = serializer.validated_data.get('password')
 
-        logger.info("Login attempt", user_email=email, endpoint="/login", method="POST")
-        logger.debug("Login initiated with password received", user_email=email, endpoint="/login", method="POST")
+        logger.info("Login attempt", email=email)
 
         try:
             # Query the database to find user with the provided email using Django ORM
@@ -81,11 +82,12 @@ class LoginView(APIView):
 
             try:
                 user = User.objects.select_related('org').get(email=email)
+                logger.context(org_id=user.org.id, user_id=user.id)
             except User.DoesNotExist:
-                logger.warning("User not found in database", user_email=email, endpoint="/login", method="POST")
+                logger.warning("User not found", email=email)
                 return Response({"error": "Not in Adviser Systems. Sign up first?"}, status=status.HTTP_404_NOT_FOUND)
 
-            logger.debug("User found in database", user_email=email, user_status=user.status, endpoint="/login", method="POST")
+            logger.debug("User found in database", user_status=user.status)
 
             db_user = {
                 "id": user.id,
@@ -100,30 +102,30 @@ class LoginView(APIView):
 
             # Check and update user activation status during login
             user_status = user.status
-            logger.debug("User status check", user_email=email, user_status=user_status, status_type=type(user_status).__name__, endpoint="/login", method="POST")
+            logger.debug("User status check", user_status=user_status, status_type=type(user_status).__name__)
 
             if user_status != "ACTIVE":
                 if user_status is None or user_status == "":
-                    logger.warning("User has null/empty status - signup may have failed to set status", user_email=email, endpoint="/login", method="POST")
+                    logger.warning("User has null/empty status - signup may have failed to set status")
                     return Response({"error": "Account status not set. Please contact support or try signing up again."}, status=status.HTTP_403_FORBIDDEN)
                 elif user_status == "PENDING":
-                    logger.info("User has PENDING status - checking Auth0 email verification", user_email=email, user_status="PENDING", endpoint="/login", method="POST")
+                    logger.info("User has PENDING status - checking Auth0 email verification", user_status="PENDING")
 
                     # Check Auth0 email verification and update status if verified
                     updated_status = self._check_and_update_user_activation(email, user.id)
                     if updated_status == "ACTIVE":
                         # Note: db_user.status is read-only, status is updated in database via _check_and_update_user_activation
-                        logger.info("User status updated to ACTIVE during login", user_email=email, user_status="ACTIVE", operation="status_update", endpoint="/login", method="POST")
+                        logger.info("User status updated to ACTIVE during login", user_status="ACTIVE", operation="status_update")
                     else:
-                        logger.warning("User email is not verified in Auth0", user_email=email, endpoint="/login", method="POST")
+                        logger.warning("User email is not verified in Auth0", email=email)
                         return Response({"error": "Check email for Activation Code before logging in."}, status=status.HTTP_403_FORBIDDEN)
                 else:
-                    logger.warning("User has unexpected status", user_email=email, user_status=user_status, endpoint="/login", method="POST")
+                    logger.warning("User has unexpected status", user_status=user_status)
                     return Response({"error": f"Account status is '{user_status}'. Please contact support."}, status=status.HTTP_403_FORBIDDEN)
 
             # Call Auth0 API to authenticate the user and get tokens
-            logger.debug("Calling Auth0 authentication", user_email=email, endpoint="/login", method="POST")
-            logger.debug("Auth0 configuration", auth0_issuer=settings.AUTH0_ISSUER, auth0_client_id=settings.AUTH0_ADVISER_WEB_CLIENT_ID, auth0_audience=settings.AUTH0_AUDIENCE, endpoint="/login", method="POST")
+            logger.debug("Calling Auth0 authentication")
+            logger.debug("Auth0 configuration", auth0_issuer=settings.AUTH0_ISSUER, auth0_client_id=settings.AUTH0_ADVISER_WEB_CLIENT_ID, auth0_audience=settings.AUTH0_AUDIENCE)
 
             response = requests.post(
                 f"{settings.AUTH0_ISSUER}/oauth/token",
@@ -138,11 +140,11 @@ class LoginView(APIView):
                 }
             )
 
-            logger.debug("Auth0 response received", auth0_status_code=response.status_code, endpoint="/login", method="POST")
+            logger.debug("Auth0 response received", auth0_status_code=response.status_code)
 
             if response.status_code != 200:
-                logger.error("Auth0 authentication failed", user_email=email, auth0_status_code=response.status_code, endpoint="/login", method="POST")
-                logger.debug("Auth0 error response", auth0_error_response=response.text, endpoint="/login", method="POST")
+                logger.error("Auth0 authentication failed", auth0_status_code=response.status_code)
+                logger.debug("Auth0 error response", auth0_error_response=response.text)
 
                 if response.status_code == 403:
                     return Response({"error": "Invalid email or password"}, status=status.HTTP_401_UNAUTHORIZED)
@@ -153,12 +155,12 @@ class LoginView(APIView):
                 else:
                     return Response({"error": "Authentication service unavailable"}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
-            logger.debug("Auth0 authentication successful", user_email=email, endpoint="/login", method="POST")
+            logger.debug("Auth0 authentication successful")
             auth_data = response.json()
-            logger.debug("Auth0 response after login", auth0_response=auth_data, endpoint="/login", method="POST")
+            logger.debug("Auth0 response after login", auth0_response=auth_data)
 
-            logger.info("Login successful", user_email=email, endpoint="/login", method="POST")
-            logger.debug("Returning user data", user_data=db_user, endpoint="/login", method="POST")
+            logger.info("Login successful")
+            logger.debug("Returning user data", user_data=db_user)
 
             return Response({
                 "message": "Login successful",
@@ -170,8 +172,8 @@ class LoginView(APIView):
             }, status=status.HTTP_200_OK)
 
         except requests.exceptions.RequestException as e:
-            logger.error("Login API call Adviser>Auth0 failed", user_email=email, error_message=str(e), endpoint="/login", method="POST")
-            logger.debug("Request exception details", exception_type=e.__class__.__name__, exception_message=str(e), endpoint="/login", method="POST")
+            logger.error("Login API call Adviser>Auth0 failed", error=str(e))
+            logger.debug("Request exception details", exception_type=e.__class__.__name__)
 
             if hasattr(e, 'response'):
                 # Start at high-numbered error codes and move down
@@ -191,8 +193,8 @@ class LoginView(APIView):
             return Response({"error": "Internal Server Error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
         except Exception as e:
-            logger.error("Unexpected error during login", user_email=email, error_message=str(e), endpoint="/login", method="POST")
-            logger.debug("Exception details", exception_type=e.__class__.__name__, exception_message=str(e), endpoint="/login", method="POST")
+            logger.error("Unexpected error during login", error=str(e))
+            logger.debug("Exception details", exception_type=e.__class__.__name__)
             return Response({"error": "Internal Server Error"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     def _check_and_update_user_activation(self, email, user_id):
@@ -201,26 +203,26 @@ class LoginView(APIView):
             from ..utils import auth_utils
             from ..models import User
 
-            logger.debug("Getting Auth0 management token for email verification check", user_email=email, endpoint="/login", method="POST")
+            logger.debug("Getting Auth0 management token for email verification check")
             token = auth_utils.get_management_token()
-            logger.debug("Fetching Auth0 user data", user_email=email, endpoint="/login", method="POST")
+            logger.debug("Fetching Auth0 user data")
             auth_user = auth_utils.get_user_by_email(email, token)
 
             email_verified = auth_user.get("email_verified")
-            logger.info("Auth0 email_verified status", user_email=email, email_verified=email_verified, endpoint="/login", method="POST")
+            logger.info("Auth0 email_verified status", email_verified=email_verified)
 
             if email_verified:
-                logger.info("Email verified during login, updating user status to ACTIVE", user_email=email, endpoint="/login", method="POST")
+                logger.info("Email verified during login, updating user status to ACTIVE")
                 # Update only the status field to avoid null constraint issues with other fields
                 User.objects.filter(id=user_id).update(status="ACTIVE")
-                logger.info("User status updated to ACTIVE in database", user_email=email, user_status="ACTIVE", endpoint="/login", method="POST")
+                logger.info("User status updated to ACTIVE in database", user_status="ACTIVE")
                 return "ACTIVE"
             else:
                 return "PENDING"
 
         except Exception as e:
-            logger.error("Error checking Auth0 email verification", user_email=email, error_message=str(e), endpoint="/login", method="POST")
-            logger.debug("Auth0 check exception details", exception_type=e.__class__.__name__, exception_message=str(e), endpoint="/login", method="POST")
+            logger.error("Error checking Auth0 email verification", error=str(e))
+            logger.debug("Auth0 check exception details", exception_type=e.__class__.__name__)
             return "PENDING"
 
 class RefreshTokenView(APIView):
@@ -238,8 +240,12 @@ class RefreshTokenView(APIView):
         }
     )
     def post(self, request):
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
         serializer = RefreshTokenRequestSerializer(data=request.data)
         if not serializer.is_valid():
+            logger.error(str(serializer.errors))
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         refresh_token = serializer.validated_data.get('refreshToken')
@@ -267,7 +273,7 @@ class RefreshTokenView(APIView):
 
             auth_data = response.json()
 
-            logger.debug("Auth0 response after refresh token", auth0_response=auth_data, endpoint="/refresh", method="POST")
+            logger.debug("Auth0 response after refresh token", auth0_response=auth_data)
 
             return Response({
                 "message": "Refresh token successful",
@@ -276,7 +282,7 @@ class RefreshTokenView(APIView):
             }, status=status.HTTP_200_OK)
 
         except requests.exceptions.RequestException as e:
-            logger.error("Refresh token API call failed", error_message=str(e), endpoint="/refresh", method="POST")
+            logger.error("Refresh token API call failed", error_message=str(e))
             return Response({"error": "We failed Refreshing your Token."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 class RevokeRefreshTokenView(APIView):
@@ -294,8 +300,12 @@ class RevokeRefreshTokenView(APIView):
         }
     )
     def post(self, request):
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
         serializer = RevokeTokenRequestSerializer(data=request.data)
         if not serializer.is_valid():
+            logger.error(str(serializer.errors))
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
         refresh_token = serializer.validated_data.get('refreshToken')
@@ -310,12 +320,12 @@ class RevokeRefreshTokenView(APIView):
                 }
             )
 
-            logger.debug("Auth0 response after revoking refresh token", auth0_status_code=response.status_code, endpoint="/revoke", method="POST")
+            logger.debug("Auth0 response after revoking refresh token", auth0_status_code=response.status_code)
 
             return Response({
                 "message": "Refresh token revoked",
             }, status=status.HTTP_200_OK)
 
         except requests.exceptions.RequestException as e:
-            logger.error("Revoke token API call failed", error_message=str(e), endpoint="/revoke", method="POST")
+            logger.error("Revoke token API call failed", error=str(e))
             return Response({"error": "Error revoking token"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

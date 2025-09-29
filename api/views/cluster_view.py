@@ -12,8 +12,6 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 
-logger = get_structured_logger()
-
 class ClusterStatusView(APIView):
     """
     Update the status of a cluster.
@@ -39,16 +37,20 @@ class ClusterStatusView(APIView):
     @method_decorator(check_activated_user)
     @method_decorator(check_payment_info)
     def patch(self, request, cluster_id):
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
         try:
             # Validate request data
             serializer = ClusterStatusUpdateSerializer(data=request.data)
             if not serializer.is_valid():
+                logger.error(str(serializer.errors))
                 return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
             status_value = serializer.validated_data.get('status')
 
             # Update cluster status
-            cluster_service.update_cluster_status(cluster_id, status_value)
+            cluster_service.update_cluster_status(logger, cluster_id, status_value)
 
             # Serialize and return response
             response_data = {"message": "Cluster status updated"}
@@ -56,11 +58,8 @@ class ClusterStatusView(APIView):
             return Response(response_serializer.data)
 
         except Exception as e:
-            logger.error("Failed to update cluster status", cluster_id=cluster_id, error=str(e), endpoint="/api/v1/clusters/{}/status".format(cluster_id), method="PATCH")
-            return Response(
-                {"error": f"Failed to update cluster status: {str(e)}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+            logger.error("Failed to update cluster status", error=str(e))
+            return Response( {"error": "Failed to update cluster status"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 class UserClusterView(APIView):
     """
@@ -87,24 +86,23 @@ class UserClusterView(APIView):
     @method_decorator(check_activated_user)
     @method_decorator(check_payment_info)
     def get(self, request, cluster_id):
-        user_id = get_user_id_from_request(request)
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
+        user_id = get_user_id_from_request(logger, request)
 
         try:
             # Get cluster by ID for this user
-            logger.debug("Getting cluster details", cluster_id=cluster_id, user_id=user_id, endpoint="/api/v1/clusters/{}".format(cluster_id), method="GET")
+            logger.debug("Getting cluster details")
             cluster = cluster_service.get_cluster_by_id(cluster_id, user_id)
 
             # Serialize the cluster
             cluster_serializer = ClusterSerializer(cluster)
 
             return Response({"cluster": cluster_serializer.data})
-
         except Exception as e:
-            logger.error("Failed to get cluster", cluster_id=cluster_id, user_id=user_id, error=str(e), endpoint="/api/v1/clusters/{}".format(cluster_id), method="GET")
-            return Response(
-                {"error": f"Failed to get cluster: {str(e)}"},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            logger.error("Failed to get cluster", error=str(e))
+            return Response( {"error": "Failed to get cluster"}, status=status.HTTP_404_NOT_FOUND)
 
 class UserClustersListView(APIView):
     # Added unique class identifier for debugging
@@ -135,16 +133,17 @@ class UserClustersListView(APIView):
     @method_decorator(check_activated_user)
     @method_decorator(check_payment_info)
     def get(self, request):
-        user_id = get_user_id_from_request(request)
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
+        user_id = get_user_id_from_request(logger, request)
         include_deleted = request.query_params.get('include_deleted', 'false').lower() == 'true'
 
         try:
             # Ensure user_id is available
             if not user_id:
-                return Response(
-                    {"error": "User ID not found in authentication token"},
-                    status=status.HTTP_401_UNAUTHORIZED
-                )
+                logger.error("User ID not found in authentication token")
+                return Response({"error": "User ID not found in authentication token"}, status=status.HTTP_401_UNAUTHORIZED)
 
             # Get all clusters for this user
             clusters = cluster_service.get_clusters_for_user(user_id, include_deleted)
@@ -156,11 +155,8 @@ class UserClustersListView(APIView):
             return Response(cluster_serializer.data)
 
         except Exception as e:
-            logger.error("Error in UserClustersListView", user_id=user_id, error=str(e), endpoint="/api/v1/clusters", method="GET")
-            return Response(
-                {"error": f"Failed to get clusters: {str(e)}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+            logger.error("Failed to get clusters", user_id=user_id, error=str(e))
+            return Response({"error": "Failed to get clusters"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class OrgClustersView(APIView):
@@ -191,7 +187,10 @@ class OrgClustersView(APIView):
     @method_decorator(check_activated_user)
     @method_decorator(check_payment_info)
     def get(self, request):
-        user_id = get_user_id_from_request(request)
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
+        user_id = get_user_id_from_request(logger, request)
         include_deleted = request.query_params.get('include_deleted', 'false').lower() == 'true'
 
         try:
@@ -212,11 +211,8 @@ class OrgClustersView(APIView):
             return Response(cluster_serializer.data)
 
         except Exception as e:
-            logger.error("Error in OrgClustersView", user_id=user_id, error=str(e), endpoint="/api/v1/org/clusters", method="GET")
-            return Response(
-                {"error": f"Failed to get clusters: {str(e)}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+            logger.error("Error in OrgClustersView", user_id=user_id, error=str(e))
+            return Response({"error": "Failed to get clusters"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class OrgUserClustersView(APIView):
@@ -256,7 +252,10 @@ class OrgUserClustersView(APIView):
     @method_decorator(check_activated_user)
     @method_decorator(check_payment_info)
     def get(self, request, user_id):
-        admin_user_id = get_user_id_from_request(request)
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
+        admin_user_id = get_user_id_from_request(logger, request)
         include_deleted = request.query_params.get('include_deleted', 'false').lower() == 'true'
 
         try:
@@ -276,11 +275,8 @@ class OrgUserClustersView(APIView):
             return Response({"clusters": cluster_serializer.data})
 
         except Exception as e:
-            logger.error("Error in OrgUserClustersView", admin_user_id=admin_user_id, target_user_id=user_id, error=str(e), endpoint="/api/v1/org/users/{}/clusters".format(user_id), method="GET")
-            return Response(
-                {"error": f"Failed to get clusters: {str(e)}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+            logger.error("Error in OrgUserClustersView", admin_user_id=admin_user_id, target_user_id=user_id, error=str(e))
+            return Response({"error": "Failed to get clusters"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class ClusterAllocateView(APIView):
@@ -303,7 +299,10 @@ class ClusterAllocateView(APIView):
     @method_decorator(check_activated_user)
     @method_decorator(check_payment_info)
     def get(self, request):
-        user_id = get_user_id_from_request(request)
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
+        user_id = get_user_id_from_request(logger, request)
 
         try:
             # Ensure user_id is available
@@ -328,8 +327,5 @@ class ClusterAllocateView(APIView):
             return Response({"cluster": cluster_serializer.data})
 
         except Exception as e:
-            logger.error("Error in ClusterAllocateView", user_id=user_id, error=str(e), endpoint="/api/v1/clusters/allocate", method="GET")
-            return Response(
-                {"error": f"Failed to allocate cluster: {str(e)}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+            logger.error("Error in ClusterAllocateView", user_id=user_id, error=str(e))
+            return Response({"error": "Failed to allocate cluster"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

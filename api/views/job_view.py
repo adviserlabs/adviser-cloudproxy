@@ -34,12 +34,16 @@ class JobView(APIView):
     @method_decorator(check_activated_user)
     @method_decorator(check_payment_info)
     def post(self, request):
-        user_id = get_user_id_from_request(request)
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
+        user_id = get_user_id_from_request(logger, request)
 
         try:
             # Validate request data
             serializer = JobCreateRequestSerializer(data=request.data)
             if not serializer.is_valid():
+                logger.error(str(serializer.errors))
                 return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
             # Get data from validated request
@@ -70,12 +74,8 @@ class JobView(APIView):
             return Response(response_serializer.data)
 
         except Exception as e:
-            logger = get_structured_logger()
-            logger.error("Failed to create job", user_id=user_id, error=str(e), endpoint="/api/v1/jobs", method="POST")
-            return Response(
-                {"error": f"Failed to create job: {str(e)}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+            logger.error("Failed to create job", user_id=user_id, error=str(e))
+            return Response({"error": "Failed to create job"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 class JobStatusView(APIView):
     """
@@ -103,19 +103,20 @@ class JobStatusView(APIView):
     @method_decorator(check_payment_info)
     def patch(self, request, job_id):
         logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
         try:
-            logger.warning("JobStatusView API called", job_id=job_id, request_data=request.data, endpoint="/api/v1/jobs/{job_id}/status", method="PATCH")
-            logger.warning("Request headers", job_id=job_id, headers=dict(request.headers), endpoint="/api/v1/jobs/{job_id}/status", method="PATCH")
-            logger.warning("Request user", job_id=job_id, user=getattr(request, 'user', 'Unknown'), endpoint="/api/v1/jobs/{job_id}/status", method="PATCH")
+            logger.warning("JobStatusView API called", request_data=request.data)
+            logger.warning("Request user", user=getattr(request, 'user', 'Unknown'))
 
             # Validate request data
             serializer = JobStatusUpdateSerializer(data=request.data)
             if not serializer.is_valid():
-                logger.error("JobStatusView validation failed", job_id=job_id, validation_errors=serializer.errors, endpoint="/api/v1/jobs/{job_id}/status", method="PATCH")
+                logger.error("JobStatusView validation failed", validation_errors=serializer.errors)
                 return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
             status_value = serializer.validated_data.get('status')
-            logger.warning("JobStatusView updating job status", job_id=job_id, status_value=status_value, endpoint="/api/v1/jobs/{job_id}/status", method="PATCH")
+            logger.warning("JobStatusView updating job status", status_value=status_value)
 
             # Update job status
             job_service.update_job_status(job_id, status_value)
@@ -126,11 +127,8 @@ class JobStatusView(APIView):
             return Response(response_serializer.data)
 
         except Exception as e:
-            logger.error("Failed to update job status", job_id=job_id, error=str(e), endpoint="/api/v1/jobs/{job_id}/status", method="PATCH")
-            return Response(
-                {"error": f"Failed to update job status: {str(e)}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+            logger.error("Failed to update job status", error=str(e))
+            return Response({"error": "Failed to update job status"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 class JobBucketView(APIView):
     """
@@ -157,10 +155,14 @@ class JobBucketView(APIView):
     @method_decorator(check_activated_user)
     @method_decorator(check_payment_info)
     def patch(self, request, job_id):
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
         try:
             # Validate request data
             serializer = JobBucketUpdateSerializer(data=request.data)
             if not serializer.is_valid():
+                logger.error(str(serializer.errors))
                 return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
             bucket_name = serializer.validated_data.get('bucketName')
@@ -174,12 +176,8 @@ class JobBucketView(APIView):
             return Response(response_serializer.data)
 
         except Exception as e:
-            logger = get_structured_logger()
-            logger.error("Failed to update job bucket name", job_id=job_id, error=str(e), endpoint="/api/v1/jobs/{job_id}/bucket", method="PATCH")
-            return Response(
-                {"error": f"Failed to update job bucket name: {str(e)}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+            logger.error("Failed to update job bucket name", error=str(e))
+            return Response({"error": "Failed to update job bucket name"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 class JobAzureStorageView(APIView):
     """
@@ -204,6 +202,9 @@ class JobAzureStorageView(APIView):
         description="Update the Azure storage information for a job"
     )
     def patch(self, request, job_id):
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
         try:
             # Validate request data
             serializer = JobAzureStorageUpdateSerializer(data=request.data)
@@ -222,12 +223,8 @@ class JobAzureStorageView(APIView):
             return Response(response_serializer.data)
 
         except Exception as e:
-            logger = get_structured_logger()
-            logger.error("Failed to update job Azure storage", job_id=job_id, error=str(e), endpoint="/api/v1/jobs/{job_id}/azure-storage", method="PATCH")
-            return Response(
-                {"error": f"Failed to update job Azure storage: {str(e)}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+            logger.error("Failed to update job Azure storage", error=str(e))
+            return Response({"error": "Failed to update job Azure storage"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 class UserJobsView(APIView):
     """
@@ -253,9 +250,12 @@ class UserJobsView(APIView):
     @method_decorator(check_activated_user)
     @method_decorator(check_payment_info)
     def get(self, request):
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
         try:
             # Get user ID from request
-            user_id = get_user_id_from_request(request)
+            user_id = get_user_id_from_request(logger, request)
 
             # Get optional since parameter
             since = request.query_params.get('since')
@@ -268,12 +268,8 @@ class UserJobsView(APIView):
             return Response(serializer.data)
 
         except Exception as e:
-            logger = get_structured_logger()
-            logger.error("Failed to retrieve jobs", user_id=user_id, error=str(e), endpoint="/api/v1/jobs", method="GET")
-            return Response(
-                {"error": f"Failed to retrieve jobs: {str(e)}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+            logger.error("Failed to retrieve jobs", error=str(e))
+            return Response({"error": "Failed to retrieve jobs"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 class UserJobDetailView(APIView):
     """
@@ -299,9 +295,12 @@ class UserJobDetailView(APIView):
     @method_decorator(check_activated_user)
     @method_decorator(check_payment_info)
     def get(self, request, job_id):
+        logger = get_structured_logger()
+        logger.context(method=request.method, path=request.path)
+
         try:
             # Get user ID from request
-            user_id = get_user_id_from_request(request)
+            user_id = get_user_id_from_request(logger, request)
 
             # Get job by ID for user
             job = job_service.get_job_by_id(job_id, user_id)
@@ -311,15 +310,8 @@ class UserJobDetailView(APIView):
             return Response(serializer.data)
 
         except Exception as e:
-            logger = get_structured_logger()
             if "Job not found" in str(e):
-                logger.warning("Job not found", job_id=job_id, user_id=user_id, error=str(e), endpoint="/api/v1/jobs/{job_id}", method="GET")
-                return Response(
-                    {"error": str(e)},
-                    status=status.HTTP_404_NOT_FOUND
-                )
-            logger.error("Failed to retrieve job", job_id=job_id, user_id=user_id, error=str(e), endpoint="/api/v1/jobs/{job_id}", method="GET")
-            return Response(
-                {"error": f"Failed to retrieve job: {str(e)}"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
+                logger.warning("Job not found", error=str(e))
+                return Response({"error": "Job not found"}, status=status.HTTP_404_NOT_FOUND)
+            logger.error("Failed to retrieve job", error=str(e))
+            return Response({"error": "Failed to retrieve job"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

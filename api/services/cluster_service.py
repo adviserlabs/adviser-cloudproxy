@@ -1,4 +1,6 @@
 from django.utils import timezone
+
+from api.utils.logger import StructuredLogger
 from ..models import User, Cluster
 from ..utils.name_generator import generate_name_from_id
 from ..utils.status_constants import validate_cluster_status
@@ -71,7 +73,7 @@ class ClusterService:
         except Exception as e:
             raise Exception(f"Error creating cluster: {str(e)}")
 
-    def update_cluster_status(self, cluster_id, status):
+    def update_cluster_status(self, logger: StructuredLogger, cluster_id: str, status: str):
         """Update cluster status in the database avoid errant undoing of DELETED status"""
         # Validate the current status first
         try:
@@ -91,10 +93,7 @@ class ClusterService:
 
                 # Prevent overwriting DELETED status unless explicitly setting to DELETED
                 if current_cluster.status == "DELETED" and validated_status != "DELETED":
-                    from ..utils.logger import get_structured_logger
-                    logger = get_structured_logger()
                     logger.warning("Attempted to update status of DELETED cluster",
-                                 cluster_id=cluster_id,
                                  current_status="DELETED",
                                  attempted_status=validated_status,
                                  operation="cluster_status_update_blocked")

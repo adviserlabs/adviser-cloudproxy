@@ -16,7 +16,7 @@ def check_activated_user(view_func):
     @wraps(view_func)
     def _wrapped_view(request, *args, **kwargs):
         logger = get_structured_logger()
-        user_id = get_user_id_from_request(request)
+        user_id = get_user_id_from_request(logger, request)
         logger.info("checkActivatedUser middleware triggered", extra={
             "operation": "check_activated_user",
             "middleware": "check_activated_user",
