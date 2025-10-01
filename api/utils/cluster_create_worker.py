@@ -41,7 +41,7 @@ def log_azure_env_vars():
 def parse_arguments():
     if len(sys.argv) != 10:
         logger.error("Invalid arguments provided", operation="argument_parsing", service="cluster_worker")
-        print("Usage: python cluster_create_worker.py <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <num_nodes> <storage_size> <image_id>")
+        print("Usage: python cluster_create_worker.py <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <num_nodes> <storage_size> <nodeos_image_id>")
         sys.exit(1)
 
     setup_command = sys.argv[1]
@@ -52,9 +52,9 @@ def parse_arguments():
     cluster_name = sys.argv[6]
     num_nodes = int(sys.argv[7])
     storage_size_gib = int(sys.argv[8]) if sys.argv[8] != "" else None
-    image_id = sys.argv[9] if sys.argv[9] != "" else None
+    nodeos_image_id = sys.argv[9] if sys.argv[9] != "" else None
 
-    return setup_command, workdir, cloud, instance_type, region, cluster_name, num_nodes, storage_size_gib, image_id
+    return setup_command, workdir, cloud, instance_type, region, cluster_name, num_nodes, storage_size_gib, nodeos_image_id
 
 def wait_for_cluster_up(cluster_name, timeout_minutes=60):
     """Wait for cluster to be UP, checking every 10 seconds"""
@@ -171,11 +171,11 @@ def wait_for_cluster_up(cluster_name, timeout_minutes=60):
     logger.error("Timeout waiting for cluster to be UP", cluster_name=cluster_name, timeout_minutes=timeout_minutes, operation="cluster_creation_timeout", service="cluster_worker")
     return False
 
-setup_command, workdir, cloud, instance_type, region, cluster_name, num_nodes, storage_size_gib, image_id = parse_arguments()
+setup_command, workdir, cloud, instance_type, region, cluster_name, num_nodes, storage_size_gib, nodeos_image_id = parse_arguments()
 
 # Note: Removed debug logging to avoid interfering with subprocess stdout communication
 
-logger.info("Cluster creation parameters", setup_command=setup_command, workdir=workdir, cloud=cloud, instance_type=instance_type, region=region, cluster_name=cluster_name, num_nodes=num_nodes, storage_size_gib=storage_size_gib, image_id=image_id, operation="cluster_creation_start", service="cluster_worker")
+logger.info("Cluster creation parameters", setup_command=setup_command, workdir=workdir, cloud=cloud, instance_type=instance_type, region=region, cluster_name=cluster_name, num_nodes=num_nodes, storage_size_gib=storage_size_gib, nodeos_image_id=nodeos_image_id, operation="cluster_creation_start", service="cluster_worker")
 cloud = AWS() if cloud.lower() == "aws" else Azure()
 
 # Create environment variables dict for Azure credentials
@@ -200,9 +200,9 @@ resource_kwargs = {
 if storage_size_gib is not None:
     resource_kwargs['disk_size'] = storage_size_gib
 
-if image_id is not None:
-    resource_kwargs['image_id'] = image_id
-    logger.info("Using custom AMI for ARM64 instances", image_id=image_id, instance_type=instance_type, operation="resource_setup", service="cluster_worker")
+if nodeos_image_id is not None:
+    resource_kwargs['image_id'] = nodeos_image_id
+    logger.info("Using custom AMI for ARM64 instances", nodeos_image_id=nodeos_image_id, instance_type=instance_type, operation="resource_setup", service="cluster_worker")
 
 task.set_resources(Resources(**resource_kwargs))
 

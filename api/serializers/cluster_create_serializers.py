@@ -49,7 +49,7 @@ class ClusterCreateSerializer(serializers.Serializer):
         help_text="Disk size in GiB for each instance in the cluster"
     )
 
-    image_id = serializers.CharField(
+    nodeos_image_id = serializers.CharField(
         required=False,
         help_text="Custom AMI ID for ARM64 instances (e.g., ami-12345678). If not specified, Skypilot will auto-select x86_64 AMI."
     )

@@ -13,7 +13,7 @@ from ..serializers import (
     JobAzureStorageUpdateSerializer, JobAzureStorageUpdateResponseSerializer,
     JobSerializer
 )
-from drf_spectacular.utils import extend_schema, OpenApiParameter
+from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiExample
 from ..utils import get_user_id_from_request
 from ..middlewares.check_activated_user import check_activated_user
 from ..middlewares.check_payment_info import check_payment_info
@@ -23,13 +23,53 @@ class JobView(APIView):
     Manage jobs.
 
     This endpoint creates a new job with the specified configuration.
+    Supports running jobs in containers using Docker images from public or private registries.
     """
     permission_classes = [IsAuthenticated]
 
     @extend_schema(
         request=JobCreateRequestSerializer,
         responses={200: JobCreateResponseSerializer},
-        description="Create a new job with the specified configuration"
+        description="Create a new job with the specified configuration",
+        examples=[
+            OpenApiExample(
+                "Basic Job Creation",
+                value={
+                    "run": "python train.py",
+                    "workDir": "/workspace",
+                    "setup": "pip install -r requirements.txt",
+                    "mount": "/data",
+                    "cloud": "aws",
+                    "clusterId": 123
+                }
+            ),
+            OpenApiExample(
+                "Container Job Creation (Default Image)",
+                value={
+                    "run": "python train.py",
+                    "workDir": "/workspace",
+                    "setup": "pip install -r requirements.txt",
+                    "mount": "/data",
+                    "cloud": "aws",
+                    "clusterId": 123,
+                    "container_image_uri": "docker.io/ubuntu:22.04"
+                }
+            ),
+            OpenApiExample(
+                "Container Job Creation (Private Registry)",
+                value={
+                    "run": "python train.py",
+                    "workDir": "/workspace",
+                    "setup": "pip install -r requirements.txt",
+                    "mount": "/data",
+                    "cloud": "aws",
+                    "clusterId": 123,
+                    "container_image_uri": "my-registry.com/my-image:latest",
+                    "registry_username": "myuser",
+                    "registry_password": "mypass"
+                }
+            )
+        ]
     )
     @method_decorator(check_activated_user)
     @method_decorator(check_payment_info)
@@ -53,8 +93,11 @@ class JobView(APIView):
             mount = serializer.validated_data.get('mount')
             cloud = serializer.validated_data.get('cloud', 'aws')
             cluster_id = serializer.validated_data.get('clusterId')
+            container_image_uri = serializer.validated_data.get('container_image_uri')
+            registry_username = serializer.validated_data.get('registry_username')
+            registry_password = serializer.validated_data.get('registry_password')
 
-            # Create job
+            # Create job (excluding sensitive registry credentials)
             job = job_service.create_job(
                 user_id=user_id,
                 run=run,
@@ -62,7 +105,8 @@ class JobView(APIView):
                 setup=setup,
                 mount=mount,
                 cloud=cloud,
-                cluster_id=cluster_id
+                cluster_id=cluster_id,
+                container_image_uri=container_image_uri
             )
 
             # Serialize and return response
@@ -112,7 +156,7 @@ class JobStatusView(APIView):
             # Validate request data
             serializer = JobStatusUpdateSerializer(data=request.data)
             if not serializer.is_valid():
-                logger.error("JobStatusView validation failed", validation_errors=serializer.errors)
+                logger.error("JobStatusView validation failed", validation_errors=str(serializer.errors))
                 return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
             status_value = serializer.validated_data.get('status')

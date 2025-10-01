@@ -62,9 +62,9 @@ terminate the cluster when the command completes. Output is streamed back to the
 """
 
 def parse_arguments():
-    if len(sys.argv) != 15:
+    if len(sys.argv) != 19:
         logger.error("Invalid arguments provided", operation="argument_parsing", service="worker")
-        print("Usage: python adviser_run_launch_worker.py <run_command> <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <mount> <bucket_name> <clean> <job_id> <force_new_cluster> <stores> <num_nodes>")
+        print("Usage: python adviser_run_launch_worker.py <run_command> <setup_command> <workdir> <cloud> <instance_type> <region> <cluster_name> <mount> <bucket_name> <clean> <job_id> <force_new_cluster> <stores> <num_nodes> <container> <container_image_uri> <registry_username> <registry_password>")
         sys.exit(1)
 
     run = sys.argv[1]
@@ -79,12 +79,18 @@ def parse_arguments():
     clean = sys.argv[10].lower() == "true"
     job_id = sys.argv[11]
     force_new_cluster = sys.argv[12].lower() == "true"
-    stores = sys.argv[13].split(",") if sys.argv[13] != "" else None
+    stores = sys.argv[13].split(",") if sys.argv[13] != "" and sys.argv[13].lower() != "none" else None
     num_nodes = int(sys.argv[14])
 
-    return run, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster, stores, num_nodes
+    # Container parameters (required but can be "None")
+    container = sys.argv[15].lower() == "true" if sys.argv[15].lower() != "none" else False
+    container_image_uri = sys.argv[16] if sys.argv[16].lower() != "none" else None
+    registry_username = sys.argv[17] if sys.argv[17].lower() != "none" else None
+    registry_password = sys.argv[18] if sys.argv[18].lower() != "none" else None
 
-run, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster, stores, num_nodes = parse_arguments()
+    return run, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster, stores, num_nodes, container, container_image_uri, registry_username, registry_password
+
+run, setup_command, workdir, cloud, instance_type, region, cluster_name, mount, bucket_name, clean, job_id, force_new_cluster, stores, num_nodes, container, container_image_uri, registry_username, registry_password = parse_arguments()
 
 # Debug: Log Azure environment variables at startup (only in non-production)
 if getattr(settings, 'ADVISER_ENV', 'dev') != 'prod':
@@ -179,13 +185,75 @@ if stores:
         else:
             setup = stores_setup
 
-# Environment variables for creating an Azure cluster
+# Extract registry server from container_image_uri if needed for docker login
+registry_server = None
+if container and container_image_uri and registry_username and registry_password:
+    # Extract registry server from URI (e.g., "docker.io/ubuntu:22.04" -> "docker.io")
+    # or "my-registry.com/my-image:latest" -> "my-registry.com"
+    if "/" in container_image_uri:
+        registry_server = container_image_uri.split("/")[0]
+        # If it looks like docker.io or other public registry, use it for login
+        docker_login_setup = f"docker login {registry_server} --username {registry_username} --password {registry_password}"
+        if setup:
+            setup = f"({setup}) && ({docker_login_setup})"
+        else:
+            setup = docker_login_setup
+
+# Environment variables for creating an Azure cluster and container support
 envs: dict[str, str] = {}
 if cloud.lower() == "azure":
     for env in ['AZURE_SUBSCRIPTION_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'AZURE_TENANT_ID']:
         val = os.environ.get(env)
         if val:
             envs[env] = val
+
+# Add SkyPilot Docker environment variables for container support (only if complete set provided)
+if container:
+    registry_params_provided = [registry_server, registry_username, registry_password]
+
+    if all(registry_params_provided):
+        # All registry parameters provided - set environment variables
+        envs['SKYPILOT_DOCKER_SERVER'] = registry_server
+        envs['SKYPILOT_DOCKER_USERNAME'] = registry_username
+        envs['SKYPILOT_DOCKER_PASSWORD'] = registry_password
+        logger.info("Container registry authentication configured", registry_server=registry_server, registry_username=registry_username, registry_password="********")
+    elif registry_params_count > 0:
+        # Partial registry parameters provided - log warning
+        provided_params = []
+        if registry_server:
+            provided_params.append("registry_server")
+        if registry_username:
+            provided_params.append("registry_username")
+        if registry_password:
+            provided_params.append("registry_password")
+
+        # Create masked details for logging (only if password is provided)
+        log_details = {
+            "provided_params": provided_params,
+            "required_params": ["registry_server", "registry_username", "registry_password"],
+            "operation": "container_setup",
+            "service": "worker"
+        }
+
+        if registry_password:
+            log_details["registry_password"] = "********"
+
+        logger.warning("Incomplete registry credentials provided - registry authentication disabled", **log_details)
+    # If registry_params_count == 0, no registry auth attempted (normal for public images)
+
+# Wrap run command with docker if container is enabled
+if container:
+    # Set default image if none provided
+    if not container_image_uri:
+        container_image_uri = "docker.io/ubuntu:22.04"
+
+    # Use docker run to execute the command in a container
+    # Mount current directory and set working directory inside container
+    # Convert workdir to absolute path for Docker's -w parameter
+    container_workdir = f"/{workdir}" if not workdir.startswith("/") else workdir
+    containerized_run = f"docker run --rm -v $(pwd):{container_workdir} -w {container_workdir} {container_image_uri} /bin/bash -c \"{run}\""
+    logger.info("Container mode enabled", container_image_uri=container_image_uri, original_run=run, container_workdir=container_workdir, containerized_run=containerized_run)
+    run = containerized_run
 
 task = Task(setup=setup, run=run, envs=envs, workdir=workdir, num_nodes=num_nodes)
 

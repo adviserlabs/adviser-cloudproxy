@@ -28,6 +28,7 @@ class AdviserRunView(APIView):
     Run a job on an existing cloud cluster.
 
     This endpoint executes a command on the specified cluster and streams the output back.
+    Supports running jobs in Docker containers using images from public or private registries.
     """
     permission_classes = [IsAuthenticated]
 
@@ -48,7 +49,40 @@ class AdviserRunView(APIView):
                     "zip_file": "binary file content",
                     "work_dir": "/workdir",
                     "mount": "/data",
-                    "image_id": "ami-0abcdef1234567890",
+                    "nodeos_image_id": "ami-0abcdef1234567890",
+                    "stores": "my-input,https://account.blob.core.windows.net/my-output"
+                }
+            ),
+            OpenApiExample(
+                "Run Adviser Job with Container (Default Image)",
+                value={
+                    "cluster_id": "239",
+                    "cloud": "aws",
+                    "region": "us-west-2",
+                    "instance_type": "p3.2xlarge",
+                    "setup": "pip install requirements.txt",
+                    "run": "python train.py",
+                    "zip_file": "binary file content",
+                    "work_dir": "/workdir",
+                    "mount": "/data",
+                    "container_image_uri": "docker.io/ubuntu:22.04"
+                }
+            ),
+            OpenApiExample(
+                "Run Adviser Job with Custom Container",
+                value={
+                    "cluster_id": "239",
+                    "cloud": "aws",
+                    "region": "us-west-2",
+                    "instance_type": "p3.2xlarge",
+                    "setup": "pip install requirements.txt",
+                    "run": "python train.py",
+                    "zip_file": "binary file content",
+                    "work_dir": "/workdir",
+                    "mount": "/data",
+                    "container_image_uri": "docker.io/ubuntu:22.04",
+                    "registry_username": "myuser",
+                    "registry_password": "mypass",
                     "stores": "my-input,https://account.blob.core.windows.net/my-output"
                 }
             )
@@ -376,7 +410,7 @@ class AdviserRunView(APIView):
                 logger.error("Failed to create cluster", error=str(e))
                 return Response({"message": "Failed to create cluster", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
 
-            # Create a job record in the local database first to get job_id
+            # Create a job record in the local database first to get job_id (excluding sensitive credentials)
             try:
                 job = job_service.create_job(
                     user_id=user_id,
@@ -385,7 +419,8 @@ class AdviserRunView(APIView):
                     setup=cluster_info["setup"],
                     mount=job_run_info["mount"],
                     cloud=cluster_info["cloud"],
-                    cluster_id=cluster_id
+                    cluster_id=cluster_id,
+                    container_image_uri=job_run_info.get("container_image_uri")
                 )
                 job_id = job["id"]
             except Exception as e:
@@ -485,13 +520,14 @@ class AdviserRunView(APIView):
                     "true",
                     str(job_id),
                     "true",
-                    lookup_stores(org.id, cluster_info["stores"]),
+                    lookup_stores(org.id, cluster_info["stores"]) or "None",
                     str(cluster_info["num_nodes"]),
+                    str(bool(job_run_info.get("container_image_uri"))).lower(),
+                    job_run_info.get("container_image_uri") or "None",
+                    job_run_info.get("registry_username") or "None",
+                    job_run_info.get("registry_password") or "None"
             ]
 
-            # Add image_id if provided for new cluster creation
-            if job_run_info.get('image_id'):
-                launch_worker_cmd.append(job_run_info['image_id'])
 
             logger.info("DEBUG: Launch worker command", launch_worker_cmd=launch_worker_cmd)
             logger.info("DEBUG: Mount and bucket configuration", mount_dir=mount_dir, bucket_name=bucket_name)
@@ -547,7 +583,8 @@ class AdviserRunView(APIView):
                     setup=job_run_info["setup"],
                     mount=job_run_info["mount"],
                     cloud=cluster_info["cloud"],
-                    cluster_id=job_run_info["cluster_id"]
+                    cluster_id=job_run_info["cluster_id"],
+                    container_image_uri=job_run_info.get("container_image_uri")
                 )
                 logger.info("Job created", job=job, cluster_id=job_run_info['cluster_id'])
                 job_id = job["id"]
@@ -643,8 +680,12 @@ class AdviserRunView(APIView):
                 "false",
                 str(job_id),
                 "false",
-                lookup_stores(org.id, cluster_info["stores"]),
+                lookup_stores(org.id, cluster_info["stores"]) or "None",
                 str(cluster_info["num_nodes"]),
+                str(bool(job_run_info.get("container_image_uri"))).lower(),
+                job_run_info.get("container_image_uri") or "None",
+                job_run_info.get("registry_username") or "None",
+                job_run_info.get("registry_password") or "None"
         ]
 
         # Add headers to prevent premature timeout

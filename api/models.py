@@ -45,7 +45,7 @@ class Cluster(models.Model):
     created_at = models.DateTimeField()
     deleted_at = models.DateTimeField(blank=True, null=True)
     instance_count = models.IntegerField(blank=True, null=True)
-    image_id = models.CharField(max_length=256, blank=True, null=True)
+    nodeos_image_id = models.CharField(max_length=256, blank=True, null=True)
     short_name = models.CharField(max_length=24, blank=True, null=True, help_text='Short name for cluster (max 24 UTF-8 characters)')
     stores = models.CharField(max_length=2048, blank=True, null=True)
     num_nodes = models.IntegerField(blank=True, null=True)
@@ -73,6 +73,7 @@ class Job(models.Model):
     azure_storage_resource_group = models.CharField(max_length=191, blank=True, null=True)
     cluster = models.ForeignKey(Cluster, models.DO_NOTHING)
     bucket_name = models.CharField(max_length=191, blank=True, null=True)
+    container_image_uri = models.CharField(max_length=256, blank=True, null=True, help_text='Container image URI (e.g., "docker.io/ubuntu:22.04"). If set, job will run in a container.')
 
     class Meta:
         managed = True

@@ -13,7 +13,7 @@ class ClusterSerializer(serializers.Serializer):
     instance_type = serializers.CharField()
     region = serializers.CharField()
     num_nodes = serializers.IntegerField(required=False, default=1)
-    image_id = serializers.CharField(required=False, allow_null=True)
+    nodeos_image_id = serializers.CharField(required=False, allow_null=True)
     short_name = serializers.CharField(required=False, allow_null=True, max_length=24)
     created_at = serializers.DateTimeField(read_only=True)
     deleted_at = serializers.DateTimeField(read_only=True, allow_null=True)

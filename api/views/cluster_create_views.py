@@ -45,7 +45,7 @@ class ClusterCreateView(APIView):
                     "zip_file": "binary file content",
                     "num_nodes": 2,
                     "storage_size_gib": 512,
-                    "image_id": "ami-0abcdef1234567890",
+                    "nodeos_image_id": "ami-0abcdef1234567890",
                     "short_name": "my-cluster"
                 }
             )
@@ -133,7 +133,7 @@ class ClusterCreateView(APIView):
                 work_dir=cluster_info.get('work_dir', None),
                 stores=cluster_info.get('stores', None),
                 num_nodes=cluster_info.get('num_nodes', 1),
-                image_id=cluster_info.get('image_id', None),
+                nodeos_image_id=cluster_info.get('nodeos_image_id', None),
                 short_name=cluster_info.get('short_name', None),
             )
             logger.info("Cluster to be created", cluster=cluster)
@@ -182,7 +182,7 @@ class ClusterCreateView(APIView):
                     cluster_name,
                     str(cluster_info.get("num_nodes", 1)),
                     str(cluster_info.get("storage_size_gib", "")),
-                    cluster_info.get("image_id", ""),
+                    cluster_info.get("nodeos_image_id", ""),
             ]
 
             # DEBUG: Log final subprocess environment

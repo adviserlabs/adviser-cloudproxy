@@ -52,7 +52,7 @@ class AdviserRunSerializer(serializers.Serializer):
             help_text="Contains a ZIP file of the working directory including simulation code and data from user's local machine. Required when creating new clusters."
     )
 
-    image_id = serializers.CharField(
+    nodeos_image_id = serializers.CharField(
         required=False,
         help_text="Custom AMI ID for ARM64 instances (e.g., ami-12345678). If not specified, Skypilot will auto-select x86_64 AMI. Only used when creating new clusters."
     )
@@ -66,6 +66,21 @@ class AdviserRunSerializer(serializers.Serializer):
         required=False,
         default=1,
         help_text="Number of instances to launch in the cluster (default: 1)"
+    )
+
+    container_image_uri = serializers.CharField(
+        required=False,
+        help_text="Container image URI (e.g., 'docker.io/ubuntu:22.04'). If provided, job will run in a container."
+    )
+
+    registry_username = serializers.CharField(
+        required=False,
+        help_text="Docker registry username for private registries"
+    )
+
+    registry_password = serializers.CharField(
+        required=False,
+        help_text="Docker registry password for private registries"
     )
 
     def validate_cloud(self, value):

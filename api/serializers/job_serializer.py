@@ -18,6 +18,7 @@ class JobSerializer(serializers.Serializer):
     bucket_name = serializers.CharField(required=False, allow_null=True)
     region = serializers.CharField(read_only=True, required=False, allow_null=True)
     cluster_name = serializers.CharField(read_only=True, required=False, allow_null=True)
+    container_image_uri = serializers.CharField(required=False, allow_null=True)
 
 class JobCreateRequestSerializer(serializers.Serializer):
     """Serializer for job creation request"""
@@ -27,6 +28,9 @@ class JobCreateRequestSerializer(serializers.Serializer):
     mount = serializers.CharField(required=False, allow_null=True)
     cloud = serializers.CharField(required=False, default="aws")
     clusterId = serializers.IntegerField()
+    container_image_uri = serializers.CharField(required=False, allow_null=True, help_text="Container image URI (e.g., 'docker.io/ubuntu:22.04'). If provided, job will run in a container.")
+    registry_username = serializers.CharField(required=False, allow_null=True, help_text="Docker registry username for private registries")
+    registry_password = serializers.CharField(required=False, allow_null=True, help_text="Docker registry password for private registries")
 
 class JobCreateResponseSerializer(serializers.Serializer):
     """Serializer for job creation response"""

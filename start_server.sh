@@ -44,7 +44,7 @@ if [[ $runMode == "dev" ]] ; then
 
 	echo " - Starting Dev Server."
 	uv run manage.py runserver 0.0.0.0:8000
-	echo " + Dev server started."
+	echo " + Dev server stopped."
 else
 	echo " - Stopping Gunicorn, it will restart shortly"
 	pkill gunicorn && while (echo > /dev/tcp/localhost/8000) 2>/dev/null; do sleep 1; done || echo " x Gunicorn not already running."

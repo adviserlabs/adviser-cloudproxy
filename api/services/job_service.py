@@ -13,7 +13,7 @@ class JobService:
         # Check if Azure functionality is enabled
         self.is_azure_enabled = os.environ.get("ENABLE_AZURE", "False") != "False"
 
-    def create_job(self, user_id, run, work_dir, cluster_id, setup=None, mount=None, cloud="aws"):
+    def create_job(self, user_id, run, work_dir, cluster_id, setup=None, mount=None, cloud="aws", container_image_uri=None):
         """Create a new job in the database"""
 
         # If Azure is disabled and cloud is Azure, change to AWS
@@ -34,7 +34,8 @@ class JobService:
                 mount=mount,
                 cloud=cloud,
                 created_at=timezone.now(),
-                cluster_id=cluster_id
+                cluster_id=cluster_id,
+                container_image_uri=container_image_uri
             )
 
             # Reload with cluster data to get region
@@ -57,7 +58,8 @@ class JobService:
                 "cluster_id": job.cluster_id,
                 "bucket_name": job.bucket_name,
                 "region": job.cluster.region if job.cluster else None,
-                "cluster_name": job.cluster.name if job.cluster else None
+                "cluster_name": job.cluster.name if job.cluster else None,
+                "container_image_uri": job.container_image_uri
             }
 
             return job_dict
@@ -127,6 +129,20 @@ class JobService:
         except Exception as e:
             raise Exception(f"Error updating job bucket name: {str(e)}")
 
+    def update_job_workdir(self, job_id, workdir):
+        """Update job work directory in the database"""
+        try:
+            # Get the job and update work dir
+            job = Job.objects.get(id=job_id)
+            job.work_dir = work_dir
+            job.save()
+            return True
+
+        except Job.DoesNotExist:
+            raise Exception(f"Job not found with ID: {job_id}")
+        except Exception as e:
+            raise Exception(f"Error updating job work dir: {str(e)}")
+
     def update_job_azure_storage(self, job_id, storage_account, resource_group):
         """Update job Azure storage information in the database"""
         # If Azure is disabled, return success without updating
@@ -191,7 +207,10 @@ class JobService:
                     "cluster_id": job.cluster_id,
                     "bucket_name": job.bucket_name,
                     "region": job.cluster.region if job.cluster else None,
-                    "cluster_name": job.cluster.name if job.cluster else None
+                    "cluster_name": job.cluster.name if job.cluster else None,
+                    "container": job.container,
+                    "image_id": job.image_id,
+                    "registry_server": job.registry_server
                 }
                 jobs_list.append(job_dict)
 
@@ -223,7 +242,8 @@ class JobService:
                 "cluster_id": job.cluster.id,
                 "bucket_name": job.bucket_name,
                 "region": job.cluster.region if job.cluster else None,
-                "cluster_name": job.cluster.name if job.cluster else None
+                "cluster_name": job.cluster.name if job.cluster else None,
+                "container_image_uri": job.container_image_uri
             }
 
             return job_dict
