@@ -29,21 +29,10 @@ git submodule update --init --remote private_skypilot
 # Set up Django
 uv venv
 source .venv/bin/activate
-uv pip install -r pyproject.toml
-
-# Set up SkyPilot - MAKE SURE IN THE VENV if you came here from the future!
-(
-    cd private_skypilot/
-    uv pip install --prerelease allow azure-cli
-    uv pip install -e ".[aws,azure]"
-)
 
 # Build the Adviser Runner
 ( cd adviser_runner && make linux )
 ```
-
-Be sure whenever you start the server, that you've activated the Virtual Env in the
-.venv directory!
 
 ### Migrations
 
@@ -61,7 +50,7 @@ For future migrations after modifying `api/models.py`:
 ### Run server Development
 
 ```bash
-uv run manage.py runserver   #DEVELOPMENT!
+./start_server.sh dev
 ```
 
 ### Run server Production

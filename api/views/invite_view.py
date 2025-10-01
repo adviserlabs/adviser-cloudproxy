@@ -180,7 +180,7 @@ class InviteView(APIView):
     def _verify_auth0_user_email(self, logger: StructuredLogger, user_id):
         """Mark Auth0 user email as verified."""
         try:
-            token = self._get_auth0_management_token()
+            token = self._get_auth0_management_token(logger)
 
             response = requests.patch(
                 f"{settings.AUTH0_ISSUER}/api/v2/users/{user_id}",

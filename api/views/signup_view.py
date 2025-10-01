@@ -95,7 +95,7 @@ class SignupView(APIView):
                 if "user already exists" in str(e).lower():
                     logger.warning("Auth0 user already exists, fetching existing user ID", user_email=user_email)
                     try:
-                        auth0_user_id = self._get_auth0_user_id_by_email(user_email)
+                        auth0_user_id = self._get_auth0_user_id_by_email(logger, user_email)
                         logger.info("Found existing Auth0 user ID", user_email=user_email, auth0_user_id=auth0_user_id)
                     except Exception as fetch_error:
                         logger.error("Failed to fetch existing Auth0 user ID", user_email=user_email, error=str(fetch_error))
@@ -126,7 +126,7 @@ class SignupView(APIView):
             # Update Auth0 user with Stripe customer ID (if we have both)
             if auth0_user_id and stripe_customer:
                 try:
-                    self._update_auth0_user_metadata(auth0_user_id, stripe_customer.id)
+                    self._update_auth0_user_metadata(logger, auth0_user_id, stripe_customer.id)
                 except Exception as e:
                     logger.warning("Failed to update Auth0 metadata, continuing signup process", user_email=user_email, error=str(e))
 
@@ -367,7 +367,7 @@ class SignupView(APIView):
                         logger.error("Cannot auto-verify email - no Auth0 user ID available", user_email=user_email)
                         # Revert user status to PENDING if Auth0 verification fails
                         if user_status == "ACTIVE":
-                            self._revert_user_status_to_pending(user_email)
+                            self._revert_user_status_to_pending(logger, user_email)
                             user_status = "PENDING"
                 except Exception as e:
                     logger.error("Failed to auto-verify email for integration user, continuing signup process", user_email=user_email, error=str(e))
@@ -376,7 +376,7 @@ class SignupView(APIView):
                     # Revert user status to PENDING if Auth0 verification fails
                     if user_status == "ACTIVE":
                         try:
-                            self._revert_user_status_to_pending(user_email)
+                            self._revert_user_status_to_pending(logger, user_email)
                             user_status = "PENDING"
                             logger.info("Reverted user status to PENDING due to Auth0 verification failure", user_email=user_email)
                         except Exception as revert_error:
@@ -418,7 +418,7 @@ class SignupView(APIView):
             logger.debug("Full exception details", user_email=user_email, exception_class=e.__class__.__name__, error=str(e))
             return Response({"error": f"Internal Server Error: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    def _get_auth0_management_token(self, logger):
+    def _get_auth0_management_token(self, logger: StructuredLogger):
         """Get Auth0 Management API token."""
         try:
             response = requests.post(
@@ -520,7 +520,7 @@ class SignupView(APIView):
     def _assign_auth0_role(self, logger: StructuredLogger, user_id: str, role_name: str):
         """Assign role to Auth0 user."""
         try:
-            token = self._get_auth0_management_token()
+            token = self._get_auth0_management_token(logger)
 
             # First, get the role ID
             response = requests.get(
@@ -593,7 +593,7 @@ class SignupView(APIView):
             logger.error("Error verifying Auth0 user email", error=str(e))
             raise
 
-    def _revert_user_status_to_pending(self, user_email):
+    def _revert_user_status_to_pending(self, logger: StructuredLogger, user_email):
         """Revert user status to PENDING in Adviser database."""
         try:
             # Update user status using Django ORM
