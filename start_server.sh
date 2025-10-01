@@ -47,7 +47,7 @@ if [[ $runMode == "dev" ]] ; then
 	echo " + Dev server started."
 else
 	echo " - Stopping Gunicorn, it will restart shortly"
-	pkill gunicorn || echo " x Gunicorn not already running."
+	pkill gunicorn && while (echo > /dev/tcp/localhost/8000) 2>/dev/null; do sleep 1; done || echo " x Gunicorn not already running."
 
 	echo " - Starting ACP API in production mode..."
 
