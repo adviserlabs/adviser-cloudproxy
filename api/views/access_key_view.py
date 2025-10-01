@@ -51,7 +51,7 @@ class AccessKeyView(APIView):
             return Response({"error": "User not found"}, status=status.HTTP_404_NOT_FOUND)
 
         try:
-            aws_credentials = aws_service.get_aws_credentials(org)
+            aws_credentials = aws_service.get_credentials(logger, org)
             serializer = AccessKeyResponseSerializer(aws_credentials)
             return Response(serializer.data)
         except Exception as e:

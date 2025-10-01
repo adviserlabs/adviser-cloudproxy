@@ -165,7 +165,7 @@ class APIClient:
     # Cluster management endpoints
     def delete_cluster(self, cluster_id: str) -> requests.Response:
         """Delete a cluster"""
-        return self._make_request('DELETE', f'/api/v1/cluster/delete/{cluster_id}/')
+        return self._make_request('DELETE', f'/api/v1/cluster/{cluster_id}/')
 
     def allocate_cluster(self, cluster_data: Dict) -> requests.Response:
         """Allocate cluster resources"""

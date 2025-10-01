@@ -80,7 +80,7 @@ class ClusterCreateView(APIView):
                 logger.debug("CLUSTER_CREATE - Authenticated user details", jwt_sub=getattr(request.auth, 'payload', {}).get('sub', 'N/A'))
                 logger.debug("CLUSTER_CREATE - About to lookup credentials")
 
-            aws_credentials = aws_service.get_aws_credentials(org)
+            aws_credentials = aws_service.get_credentials(logger, org)
             logger.info("AWS credentials retrieved")
         except Exception as e:
             logger.error("Failed to get AWS credentials", error=str(e))
@@ -88,7 +88,7 @@ class ClusterCreateView(APIView):
 
         # Get Azure credentials from local service
         try:
-            azure_credentials = azure_service.get_azure_credentials(org)
+            azure_credentials = azure_service.get_credentials(logger, org)
 
             # DEBUG: Log the organization and subscription details
             logger.debug("CLUSTER_CREATE - Retrieved Azure credentials",

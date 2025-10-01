@@ -253,7 +253,7 @@ class JobService:
         except Exception as e:
             raise Exception(f"Error retrieving job: {str(e)}")
 
-    def kill_jobs_for_cluster(self, cluster_id):
+    def kill_jobs_for_cluster(self, logger, cluster_id):
         """Kill all jobs associated with a cluster by setting their status to KILLED"""
         try:
             # Find all jobs that are not already completed (SUCCESS, FAIL, or KILLED) for this cluster

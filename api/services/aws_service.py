@@ -1,10 +1,9 @@
 import boto3
 import os
 
-from ..models import Organization
-from ..utils.logger import get_structured_logger
+from api.models import Organization
+from api.utils.logger import StructuredLogger, get_structured_logger
 
-logger = get_structured_logger()
 
 class AWSService:
     def __init__(self):
@@ -14,7 +13,7 @@ class AWSService:
         """Get AWS role ARN from account ID and role name"""
         return f"arn:aws:iam::{account_id}:role/{role}"
 
-    def assume_role(self, account_id, role_name):
+    def assume_role(self, logger: StructuredLogger, account_id, role_name):
         """Assume the specified AWS role"""
         sts_client = boto3.client('sts')
         role_arn = self.get_role_arn(account_id, role_name)
@@ -38,7 +37,7 @@ class AWSService:
             logger.error("Failed to assume AWS role", account_id=account_id, role_name=role_name, role_arn=role_arn, operation="assume_role", error=str(e))
             raise Exception(f"Failed to assume role: {str(e)}")
 
-    def get_aws_credentials(self, org: Organization):
+    def get_credentials(self, logger: StructuredLogger, org: Organization):
         """Get AWS credentials for the specified organization"""
         logger.debug("Getting AWS credentials for organization", org_id=org.id, operation="get_aws_credentials")
 
@@ -50,6 +49,6 @@ class AWSService:
         logger.debug("Found AWS account ID for organization", org_id=org.id, aws_account_id=aws_account_id, operation="get_aws_credentials")
 
         # Assume the role in the AWS account
-        return self.assume_role(aws_account_id, self.aws_organization_access_role)
+        return self.assume_role(logger, aws_account_id, self.aws_organization_access_role)
 
 aws_service = AWSService()

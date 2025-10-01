@@ -1,331 +1,95 @@
-from api.middlewares.check_activated_user import check_activated_user
-from api.middlewares.check_payment_info import check_payment_info
-from api.serializers import ClusterStatusUpdateSerializer, ClusterStatusUpdateResponseSerializer, ClusterSerializer
-from api.services import cluster_service
-from api.utils import get_user_id_from_request
+import os
+
+from api.models import Cluster
+from api.services import azure_service, cluster_service, job_service
+from api.services.aws_service import aws_service
+from api.utils import get_org_from_request
 from api.utils.logger import get_structured_logger
-from django.utils.decorators import method_decorator
-from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse
+from django.db import transaction
+from drf_spectacular.utils import OpenApiParameter, extend_schema, OpenApiResponse
+from private_skypilot import sky
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated, IsAdminUser
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 
-class ClusterStatusView(APIView):
-    """
-    Update the status of a cluster.
-
-    This endpoint updates the status of the specified cluster.
-    """
+class ClusterView(APIView):
     permission_classes = [IsAuthenticated]
 
     @extend_schema(
-        request=ClusterStatusUpdateSerializer,
-        responses={200: ClusterStatusUpdateResponseSerializer},
         parameters=[
             OpenApiParameter(
-                name="cluster_id",
-                description="The ID of the cluster to update",
-                required=True,
+                name="id",
                 type=int,
-                location=OpenApiParameter.PATH
-            )
-        ],
-        description="Update the status of a cluster"
-    )
-    @method_decorator(check_activated_user)
-    @method_decorator(check_payment_info)
-    def patch(self, request, cluster_id):
-        logger = get_structured_logger()
-        logger.context(method=request.method, path=request.path)
-
-        try:
-            # Validate request data
-            serializer = ClusterStatusUpdateSerializer(data=request.data)
-            if not serializer.is_valid():
-                logger.error(str(serializer.errors))
-                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-
-            status_value = serializer.validated_data.get('status')
-
-            # Update cluster status
-            cluster_service.update_cluster_status(logger, cluster_id, status_value)
-
-            # Serialize and return response
-            response_data = {"message": "Cluster status updated"}
-            response_serializer = ClusterStatusUpdateResponseSerializer(response_data)
-            return Response(response_serializer.data)
-
-        except Exception as e:
-            logger.error("Failed to update cluster status", error=str(e))
-            return Response( {"error": "Failed to update cluster status"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
-class UserClusterView(APIView):
-    """
-    Get cluster information for a user.
-
-    This endpoint returns information about a specific cluster.
-    """
-    permission_classes = [IsAuthenticated]
-
-    @extend_schema(
-        operation_id="user_cluster_detail",
-        responses={200: {"type": "object", "properties": {"cluster": {"$ref": "#/components/schemas/Cluster"}}}},
-        parameters=[
-            OpenApiParameter(
-                name="cluster_id",
-                description="The ID of the cluster to retrieve",
                 required=True,
-                type=int,
-                location=OpenApiParameter.PATH
+                location=OpenApiParameter.PATH,
             )
         ],
-        description="Get information about a specific cluster"
-    )
-    @method_decorator(check_activated_user)
-    @method_decorator(check_payment_info)
-    def get(self, request, cluster_id):
-        logger = get_structured_logger()
-        logger.context(method=request.method, path=request.path)
-
-        user_id = get_user_id_from_request(logger, request)
-
-        try:
-            # Get cluster by ID for this user
-            logger.debug("Getting cluster details")
-            cluster = cluster_service.get_cluster_by_id(cluster_id, user_id)
-
-            # Serialize the cluster
-            cluster_serializer = ClusterSerializer(cluster)
-
-            return Response({"cluster": cluster_serializer.data})
-        except Exception as e:
-            logger.error("Failed to get cluster", error=str(e))
-            return Response( {"error": "Failed to get cluster"}, status=status.HTTP_404_NOT_FOUND)
-
-class UserClustersListView(APIView):
-    # Added unique class identifier for debugging
-    """
-    List all clusters for a user.
-
-    This endpoint returns a list of all clusters for the authenticated user.
-    """
-    permission_classes = [IsAuthenticated]
-
-    @extend_schema(
-        operation_id="user_clusters_list",
         responses={
-            200: {"type": "object", "properties": {"clusters": {"type": "array", "items": {"$ref": "#/components/schemas/Cluster"}}}},
-            500: OpenApiResponse(description="Internal server error")
-        },
-        parameters=[
-            OpenApiParameter(
-                name="include_deleted",
-                description="Whether to include deleted clusters in the results",
-                required=False,
-                type=bool,
-                location=OpenApiParameter.QUERY
-            )
-        ],
-        description="Get a list of all clusters for the authenticated user"
+            204: OpenApiResponse(),
+            404: OpenApiResponse(),
+            500: OpenApiResponse(),
+        }
     )
-    @method_decorator(check_activated_user)
-    @method_decorator(check_payment_info)
-    def get(self, request):
+    def delete(self, request, id: int):
         logger = get_structured_logger()
         logger.context(method=request.method, path=request.path)
 
-        user_id = get_user_id_from_request(logger, request)
-        include_deleted = request.query_params.get('include_deleted', 'false').lower() == 'true'
+        try:
+            org = get_org_from_request(logger, request)
+            logger.context(org_id=org.id)
+
+            try:
+                cluster = Cluster.objects.get(id=id, org_id=org.id)
+                logger.debug(f"Found cluster {cluster.id}")
+            except Cluster.DoesNotExist as e:
+                logger.error(f"Failed to find cluster {id}", error=e)
+                return Response(status=status.HTTP_404_NOT_FOUND)
+
+            try:
+                with transaction.atomic():
+                    # First, update the cluster status to 'DELETED' to prevent race conditions
+                    cluster_service.update_cluster_status(logger, id, "DELETED")
+                    logger.debug("Cluster status updated to DELETED")
+
+                    # Then kill all jobs associated with this cluster
+                    killed_jobs_count = job_service.kill_jobs_for_cluster(logger, id)
+                    logger.debug("Jobs killed for deleted cluster", killed_jobs_count=killed_jobs_count)
+            except Exception as e:
+                cluster_service.update_cluster_status(logger, id, "DELETED")
+                logger.debug("Fallback: Cluster status updated to DELETED after cleanup error", error=e)
+        except Exception as e:
+            logger.error("Internal server error", error=e)
+            return Response(status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
         try:
-            # Ensure user_id is available
-            if not user_id:
-                logger.error("User ID not found in authentication token")
-                return Response({"error": "User ID not found in authentication token"}, status=status.HTTP_401_UNAUTHORIZED)
+            env = {}
 
-            # Get all clusters for this user
-            clusters = cluster_service.get_clusters_for_user(user_id, include_deleted)
+            if cluster.cloud == "aws":
+                credentials = aws_service.get_credentials(logger, org)
+                env = {
+                    "AWS_ACCESS_KEY_ID": credentials['accessKeyId'],
+                    "AWS_SECRET_ACCESS_KEY": credentials['secretAccessKey'],
+                    "AWS_SESSION_TOKEN": credentials['sessionToken'],
+                }
 
-            # Serialize the clusters
-            cluster_serializer = ClusterSerializer(clusters, many=True)
+            if cluster.cloud == "azure":
+                credentials = azure_service.get_credentials(logger, org)
+                env = {
+                    "AZURE_CLIENT_ID": credentials['azureClientId'],
+                    "AZURE_CLIENT_SECRET": credentials['azureClientSecret'],
+                    "AZURE_TENANT_ID": credentials['azureTenantId'],
+                    "AZURE_SUBSCRIPTION_ID": credentials['azureSubscriptionId'],
+                }
 
-            # Return array directly, not wrapped in a "clusters" object
-            return Response(cluster_serializer.data)
+            # This allows the API server to tear down clusters created with different Azure service principals
+            env["SKYPILOT_SKIP_CLOUD_IDENTITY_CHECK"] = "1"
 
+            logger.debug("Deleting SkyPilot cluster", env=env.keys())
+            os.environ.update(**env)
+            _ = sky.down(cluster_name=cluster.name)
         except Exception as e:
-            logger.error("Failed to get clusters", user_id=user_id, error=str(e))
-            return Response({"error": "Failed to get clusters"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            logger.error("Failed to delete SkyPilot cluster", error=e)
 
-
-class OrgClustersView(APIView):
-    """
-    List all clusters for an organization.
-
-    This endpoint returns a list of all clusters for the authenticated user's organization.
-    """
-    permission_classes = [IsAuthenticated]
-
-    @extend_schema(
-        operation_id="org_clusters_list",
-        responses={
-            200: {"type": "object", "properties": {"clusters": {"type": "array", "items": {"$ref": "#/components/schemas/Cluster"}}}},
-            500: OpenApiResponse(description="Internal server error")
-        },
-        parameters=[
-            OpenApiParameter(
-                name="include_deleted",
-                description="Whether to include deleted clusters in the results",
-                required=False,
-                type=bool,
-                location=OpenApiParameter.QUERY
-            )
-        ],
-        description="Get a list of all clusters for the authenticated user's organization"
-    )
-    @method_decorator(check_activated_user)
-    @method_decorator(check_payment_info)
-    def get(self, request):
-        logger = get_structured_logger()
-        logger.context(method=request.method, path=request.path)
-
-        user_id = get_user_id_from_request(logger, request)
-        include_deleted = request.query_params.get('include_deleted', 'false').lower() == 'true'
-
-        try:
-            # Ensure user_id is available
-            if not user_id:
-                return Response(
-                    {"error": "User ID not found in authentication token"},
-                    status=status.HTTP_401_UNAUTHORIZED
-                )
-
-            # Get all clusters for this user's organization
-            clusters = cluster_service.get_clusters_for_org(user_id, include_deleted)
-
-            # Serialize the clusters
-            cluster_serializer = ClusterSerializer(clusters, many=True)
-
-            # Return array directly, not wrapped in a "clusters" object
-            return Response(cluster_serializer.data)
-
-        except Exception as e:
-            logger.error("Error in OrgClustersView", user_id=user_id, error=str(e))
-            return Response({"error": "Failed to get clusters"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
-
-class OrgUserClustersView(APIView):
-    """
-    List all clusters for a specific user in an organization.
-
-    This endpoint returns a list of all clusters for a specific user within the organization.
-    Requires admin privileges.
-    """
-    permission_classes = [IsAuthenticated, IsAdminUser]
-
-    @extend_schema(
-        operation_id="org_user_clusters_list",
-        responses={
-            200: {"type": "object", "properties": {"clusters": {"type": "array", "items": {"$ref": "#/components/schemas/Cluster"}}}},
-            403: OpenApiResponse(description="Permission denied"),
-            500: OpenApiResponse(description="Internal server error")
-        },
-        parameters=[
-            OpenApiParameter(
-                name="user_id",
-                description="The ID of the user whose clusters to retrieve",
-                required=True,
-                type=str,
-                location=OpenApiParameter.PATH
-            ),
-            OpenApiParameter(
-                name="include_deleted",
-                description="Whether to include deleted clusters in the results",
-                required=False,
-                type=bool,
-                location=OpenApiParameter.QUERY
-            )
-        ],
-        description="Get a list of all clusters for a specific user within the organization"
-    )
-    @method_decorator(check_activated_user)
-    @method_decorator(check_payment_info)
-    def get(self, request, user_id):
-        logger = get_structured_logger()
-        logger.context(method=request.method, path=request.path)
-
-        admin_user_id = get_user_id_from_request(logger, request)
-        include_deleted = request.query_params.get('include_deleted', 'false').lower() == 'true'
-
-        try:
-            # Ensure admin_user_id is available
-            if not admin_user_id:
-                return Response(
-                    {"error": "User ID not found in authentication token"},
-                    status=status.HTTP_401_UNAUTHORIZED
-                )
-
-            # Get all clusters for the specified user in the admin's organization
-            clusters = cluster_service.get_clusters_for_org_user(admin_user_id, user_id, include_deleted)
-
-            # Serialize the clusters
-            cluster_serializer = ClusterSerializer(clusters, many=True)
-
-            return Response({"clusters": cluster_serializer.data})
-
-        except Exception as e:
-            logger.error("Error in OrgUserClustersView", admin_user_id=admin_user_id, target_user_id=user_id, error=str(e))
-            return Response({"error": "Failed to get clusters"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
-
-class ClusterAllocateView(APIView):
-    """
-    Allocate a READY cluster for use.
-
-    This endpoint finds a READY cluster owned by the user and changes its status to INUSE.
-    """
-    permission_classes = [IsAuthenticated]
-
-    @extend_schema(
-        operation_id="cluster_allocate",
-        responses={
-            200: {"type": "object", "properties": {"cluster": {"$ref": "#/components/schemas/Cluster"}}},
-            404: OpenApiResponse(description="No READY clusters available"),
-            500: OpenApiResponse(description="Internal server error")
-        },
-        description="Allocate a READY cluster for the authenticated user"
-    )
-    @method_decorator(check_activated_user)
-    @method_decorator(check_payment_info)
-    def get(self, request):
-        logger = get_structured_logger()
-        logger.context(method=request.method, path=request.path)
-
-        user_id = get_user_id_from_request(logger, request)
-
-        try:
-            # Ensure user_id is available
-            if not user_id:
-                return Response(
-                    {"error": "User ID not found in authentication token"},
-                    status=status.HTTP_401_UNAUTHORIZED
-                )
-
-            # Allocate a READY cluster
-            cluster = cluster_service.allocate_cluster(user_id)
-
-            if not cluster:
-                return Response(
-                    {"error": "No READY clusters available"},
-                    status=status.HTTP_404_NOT_FOUND
-                )
-
-            # Serialize the cluster
-            cluster_serializer = ClusterSerializer(cluster)
-
-            return Response({"cluster": cluster_serializer.data})
-
-        except Exception as e:
-            logger.error("Error in ClusterAllocateView", user_id=user_id, error=str(e))
-            return Response({"error": "Failed to allocate cluster"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response(status=status.HTTP_204_NO_CONTENT)

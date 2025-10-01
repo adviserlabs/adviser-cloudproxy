@@ -37,7 +37,7 @@ def get_user_id_from_request(logger: StructuredLogger, request):
         # Return None so the calling code can handle the error
         return None
 
-def get_org_id_from_request(logger: StructuredLogger, request):
+def get_org_from_request(logger: StructuredLogger, request):
     user_id = get_user_id_from_request(logger, request)
 
     if not user_id:
@@ -45,7 +45,7 @@ def get_org_id_from_request(logger: StructuredLogger, request):
 
     try:
         user = User.objects.select_related('org').get(id=user_id)
-        return user.org.id
+        return user.org
     except User.DoesNotExist as e:
         logger.error("User not found", operation="org_id_extraction", service="auth", error=str(e))
         return None

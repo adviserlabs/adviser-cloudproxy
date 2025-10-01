@@ -1,5 +1,8 @@
 import os
-from ..models import Organization
+
+from api.models import Organization
+from api.utils.logger import StructuredLogger
+
 
 class AzureService:
     def __init__(self):
@@ -7,7 +10,7 @@ class AzureService:
         self.is_azure_enabled = os.environ.get("ENABLE_AZURE", "False") != "False"
         self.azure_tenant_id = os.environ.get("AZURE_TENANT_ID", "mock-tenant-id")
 
-    def get_azure_credentials(self, org: Organization):
+    def get_credentials(self, logger: StructuredLogger, org: Organization):
         """Get Azure credentials for the specified user"""
 
         # If Azure is disabled, return mock credentials
@@ -18,10 +21,6 @@ class AzureService:
                 "azureTenantId": "mock-tenant-id",
                 "azureSubscriptionId": "mock-subscription-id",
             }
-
-        # Import logger at function level to avoid circular imports
-        from ..utils.logger import get_structured_logger
-        logger = get_structured_logger()
 
         # DEBUG: Log detailed organization info
         logger.debug("Azure credentials lookup - org details",

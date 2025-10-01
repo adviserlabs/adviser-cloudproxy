@@ -1,6 +1,6 @@
 from api.models import Store
 from api.serializers.store_serializer import StorePostSerializer, StoreResponseSerializer, StorePatchSerializer, StoreListResponseSerializer
-from api.utils import get_org_id_from_request
+from api.utils import get_org_from_request
 from api.utils.logger import get_structured_logger
 from api.utils.secret_utils import aws_secret_access_key_key, azure_client_secret_key, delete_secret, get_secret, put_secret
 from django.db import IntegrityError
@@ -29,11 +29,11 @@ class StoreView(APIView):
 
         try:
             # Get organization ID from request
-            org_id = get_org_id_from_request(logger, request)
-            logger.context(org_id=org_id)
+            org = get_org_from_request(logger, request)
+            logger.context(org_id=org.id)
 
             # Get all stores for this organization
-            stores = Store.objects.filter(org_id=org_id).order_by('name')
+            stores = Store.objects.filter(org_id=org.id).order_by('name')
 
             logger.info("Stores listed", store_count=len(stores))
 
@@ -82,13 +82,13 @@ class StoreView(APIView):
 
             store = None
             try:
-                org_id = get_org_id_from_request(logger, request)
-                logger.context(org_id=org_id)
+                org = get_org_from_request(logger, request)
+                logger.context(org_id=org.id)
 
                 store = Store.objects.create(
                     name=name,
                     url=serializer.validated_data['url'],
-                    org_id=org_id,
+                    org_id=org.id,
                     aws_access_key_id=serializer.validated_data.get('aws_access_key_id', None),
                     azure_client_id=serializer.validated_data.get('azure_client_id', None),
                     azure_tenant_id=serializer.validated_data.get('azure_tenant_id', None),
@@ -102,11 +102,11 @@ class StoreView(APIView):
 
             aws_secret_access_key = serializer.validated_data.get('aws_secret_access_key', None)
             if aws_secret_access_key:
-                put_secret(aws_secret_access_key_key(org_id, name), aws_secret_access_key)
+                put_secret(aws_secret_access_key_key(org.id, name), aws_secret_access_key)
 
             azure_client_secret = serializer.validated_data.get('azure_client_secret', None)
             if azure_client_secret:
-                put_secret(azure_client_secret_key(org_id, name), azure_client_secret)
+                put_secret(azure_client_secret_key(org.id, name), azure_client_secret)
 
             logger.info("Store created",
                        name=store.name,
@@ -163,11 +163,11 @@ class StoreView(APIView):
                 )
 
             # Get organization ID from request
-            org_id = get_org_id_from_request(logger, request)
+            org = get_org_from_request(logger, request)
 
             # Find the store by name and org_id
             try:
-                store = Store.objects.get(name=name, org_id=org_id)
+                store = Store.objects.get(name=name, org_id=org.id)
             except Store.DoesNotExist:
                 return Response(
                     {'error': f'Store with name "{name}" not found.'},
@@ -181,12 +181,12 @@ class StoreView(APIView):
             store.is_global = serializer.validated_data.get('is_global', store.is_global)
 
             try:
-                aws_secret_access_key = get_secret(aws_secret_access_key_key(org_id, store.name))
+                aws_secret_access_key = get_secret(aws_secret_access_key_key(org.id, store.name))
             except Exception:
                 aws_secret_access_key = None
 
             try:
-                azure_client_secret = get_secret(azure_client_secret_key(org_id, store.name))
+                azure_client_secret = get_secret(azure_client_secret_key(org.id, store.name))
             except Exception:
                 azure_client_secret = None
 
@@ -210,10 +210,10 @@ class StoreView(APIView):
             store.save()
 
             if aws_secret_access_key:
-                put_secret(aws_secret_access_key_key(org_id, name), aws_secret_access_key)
+                put_secret(aws_secret_access_key_key(org.id, name), aws_secret_access_key)
 
             if azure_client_secret:
-                put_secret(azure_client_secret_key(org_id, name), azure_client_secret)
+                put_secret(azure_client_secret_key(org.id, name), azure_client_secret)
 
             logger.info("Store updated",
                        name=store.name,
@@ -262,12 +262,12 @@ class StoreView(APIView):
                 )
 
             # Get organization ID from request
-            org_id = get_org_id_from_request(logger, request)
-            logger.context(org_id=org_id)
+            org = get_org_from_request(logger, request)
+            logger.context(org_id=org.id)
 
             # Find the store by name and org_id
             try:
-                store = Store.objects.get(name=name, org_id=org_id)
+                store = Store.objects.get(name=name, org_id=org.id)
             except Store.DoesNotExist:
                 return Response(
                     {'error': f'Store with name "{name}" not found.'},
@@ -277,8 +277,8 @@ class StoreView(APIView):
             # Delete the store
             store.delete()
 
-            delete_secret(aws_secret_access_key_key(org_id, name))
-            delete_secret(azure_client_secret_key(org_id, name))
+            delete_secret(aws_secret_access_key_key(org.id, name))
+            delete_secret(azure_client_secret_key(org.id, name))
 
             logger.info("Store deleted", name=name)
 

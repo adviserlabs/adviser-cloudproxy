@@ -56,7 +56,7 @@ class ClusterDeleteView(APIView):
 
         # Get AWS credentials from local service
         try:
-            aws_credentials = aws_service.get_aws_credentials(org)
+            aws_credentials = aws_service.get_credentials(logger, org)
             logger.info("AWS credentials retrieved")
         except Exception as e:
             logger.error("Failed to get AWS credentials", error=str(e))
@@ -64,7 +64,7 @@ class ClusterDeleteView(APIView):
 
         # Get Azure credentials from local service
         try:
-            azure_credentials = azure_service.get_azure_credentials(org)
+            azure_credentials = azure_service.get_credentials(logger, org)
         except Exception as e:
             logger.error("Failed to get Azure credentials", error=str(e))
             return Response({"error": "Failed to get Azure credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -100,7 +100,7 @@ class ClusterDeleteView(APIView):
                     logger.info("Cluster status updated to DELETED")
 
                     # Then kill all jobs associated with this cluster
-                    killed_jobs_count = job_service.kill_jobs_for_cluster(cluster_id)
+                    killed_jobs_count = job_service.kill_jobs_for_cluster(logger, cluster_id)
                     logger.info("Jobs killed for deleted cluster", killed_jobs_count=killed_jobs_count)
 
             except Exception as e:
