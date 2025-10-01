@@ -88,23 +88,17 @@ def format_log_record(record: Dict[str, Any]) -> str:
     """Custom formatter for log records with request ID and structured data."""
     # Get request ID
     request_id = get_request_id()
-    request_suffix = f" | request_id={request_id}" if request_id else ""
 
     # Base format - build the string directly instead of using .format()
-    time_str = record["time"].strftime("%Y-%m-%d %H:%M:%S")
     level_str = record["level"].name
+    time_str = record["time"].strftime("%m-%d %H:%M:%S")
+    file_str = record["file"].name
+    line_str = record["line"]
     message_str = str(record["message"])
+    request_suffix = f" | request_id={request_id}" if request_id else ""
 
-    if record["level"].name == "DEBUG":
-        # Include filename:line for DEBUG
-        file_str = record["file"].name
-        line_str = record["line"]
-        formatted = f"{level_str} {time_str} [{file_str}:{line_str}] {message_str}{request_suffix}"
-    else:
-        # Exclude filename:line for other levels
-        formatted = f"{level_str} {time_str} {message_str}{request_suffix}"
+    formatted = f"{level_str} {time_str} {file_str}:{line_str}] {message_str}{request_suffix}"
 
-    # Add structured data if present
     extra_data = {k: v for k, v in record["extra"].items() if not k.startswith("_")}
     if extra_data:
         # Safely format extra data, escaping any problematic characters
@@ -223,7 +217,8 @@ class StructuredLogger:
     """Wrapper class providing structured logging methods."""
 
     def __init__(self):
-        self.logger = _logger_instance
+        # Use depth=1 to skip the lines below when logging the stack trace
+        self.logger = _logger_instance.opt(depth=1)
         self.c: dict[str, Any] = {}
 
     def debug(self, message: str, **kwargs):
@@ -241,14 +236,6 @@ class StructuredLogger:
     def error(self, message: str, **kwargs):
         """Log error message with structured data."""
         self.logger.error(message, **{**self.c, **kwargs})
-
-    def critical(self, message: str, **kwargs):
-        """Log critical message with structured data."""
-        self.logger.critical(message, **{**self.c, **kwargs})
-
-    def exception(self, message: str, **kwargs):
-        """Log exception with traceback and structured data."""
-        self.logger.exception(message, **{**self.c, **kwargs})
 
     def context(self, **kwargs):
         self.c.update(kwargs)

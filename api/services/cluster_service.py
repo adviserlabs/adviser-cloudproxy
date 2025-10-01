@@ -142,7 +142,7 @@ class ClusterService:
             "instance_type": cluster.instance_type,
             "region": cluster.region,
             "num_nodes": cluster.num_nodes or cluster.instance_count,
-            "image_id": cluster.image_id,
+            "nodeos_image_id": cluster.nodeos_image_id,
             "created_at": cluster.created_at.isoformat() if cluster.created_at else None,
             "deleted_at": cluster.deleted_at.isoformat() if cluster.deleted_at else None,
             "stores": cluster.stores,
