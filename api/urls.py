@@ -11,7 +11,6 @@ from .views.cluster_status_view import ClusterStatusView
 from .views.cluster_view import ClusterView
 from .views.health_view import HealthCheckView, AuthDebugView
 from .views.invite_view import InviteView
-from .views.job_view import JobView, JobStatusView, JobBucketView, JobAzureStorageView
 from .views.job_view import UserJobsView, UserJobDetailView
 from .views.org_clusters_view import OrgClustersView
 from .views.org_user_clusters_view import OrgUserClustersView
@@ -58,10 +57,6 @@ urlpatterns = [
     path('v1/clusters/<int:cluster_id>/status/', check_activated_account(ClusterStatusView.as_view())),
     path('v1/clusters/org/', check_activated_account(OrgClustersView.as_view())),
     path('v1/clusters/org/<str:user_id>/', check_activated_account(OrgUserClustersView.as_view())),
-    path('v1/jobs/', check_activated_account(JobView.as_view())),
-    path('v1/jobs/<int:job_id>/status/', check_activated_account(JobStatusView.as_view())),
-    path('v1/jobs/<int:job_id>/bucket/', check_activated_account(JobBucketView.as_view())),
-    path('v1/jobs/<int:job_id>/azure-storage/', check_activated_account(JobAzureStorageView.as_view())),
 
     # User invite endpoint with account activation check
     path('v1/invite/', check_activated_account(InviteView.as_view())),

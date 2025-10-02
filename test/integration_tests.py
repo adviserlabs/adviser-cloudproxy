@@ -99,18 +99,6 @@ class APIClient:
             files = {'zip_file': ('test_workdir.zip', zip_file, 'application/zip')}
             return self._make_request('POST', '/api/v1/cluster/create/', data, files=files, timeout=30)
 
-    def create_job(self, cluster_id: int, run_command: str, setup: str = "", work_dir: str = ".", mount: str = "", cloud: str = "aws") -> requests.Response:
-        """Create a new job"""
-        data = {
-            "run": run_command,
-            "workDir": work_dir,
-            "setup": setup,
-            "mount": mount,
-            "cloud": cloud,
-            "clusterId": cluster_id
-        }
-        return self._make_request('POST', '/api/v1/jobs/', data)
-
     def list_clusters(self) -> requests.Response:
         """List user's clusters"""
         return self._make_request('GET', '/api/v1/users/clusters/')
@@ -186,31 +174,6 @@ class APIClient:
     def get_org_user_clusters(self, user_id: str) -> requests.Response:
         """Get organization user clusters"""
         return self._make_request('GET', f'/api/v1/clusters/org/{user_id}/')
-
-    # Job management endpoints
-    def get_job_status(self, job_id: int) -> requests.Response:
-        """Get job status"""
-        return self._make_request('GET', f'/api/v1/jobs/{job_id}/status/')
-
-    def get_job_bucket(self, job_id: int) -> requests.Response:
-        """Get job bucket information"""
-        return self._make_request('GET', f'/api/v1/jobs/{job_id}/bucket/')
-
-    def update_job_bucket(self, job_id: int, bucket_data: Dict) -> requests.Response:
-        """Update job bucket"""
-        return self._make_request('POST', f'/api/v1/jobs/{job_id}/bucket/', bucket_data)
-
-    def get_job_azure_storage(self, job_id: int) -> requests.Response:
-        """Get job Azure storage information"""
-        return self._make_request('GET', f'/api/v1/jobs/{job_id}/azure-storage/')
-
-    def update_job_azure_storage(self, job_id: int, storage_data: Dict) -> requests.Response:
-        """Update job Azure storage"""
-        return self._make_request('POST', f'/api/v1/jobs/{job_id}/azure-storage/', storage_data)
-
-    def get_all_jobs(self) -> requests.Response:
-        """Get all jobs"""
-        return self._make_request('GET', '/api/v1/jobs/')
 
     # User management endpoints
     def get_users(self) -> requests.Response:
@@ -464,9 +427,7 @@ class AuthIntegrationTests(BaseIntegrationTest):
             'allocate_cluster', 'get_cluster_status', 'get_all_clusters',
             'get_org_clusters', 'get_org_user_clusters',
             # Job management
-            'create_job', 'list_jobs', 'get_job_detail', 'get_job_status',
-            'get_job_bucket', 'update_job_bucket', 'get_job_azure_storage',
-            'update_job_azure_storage', 'get_all_jobs',
+            'list_jobs', 'get_job_detail',
             # Credentials and access
             'get_access_key', 'get_azure_credentials',
             # Payment
@@ -686,43 +647,7 @@ class FullWorkflowIntegrationTests(BaseIntegrationTest):
         else:
             print(f"⚠ Cluster creation failed (expected in test environment): {response.status_code}")
 
-    def test_04_create_job_main_user(self):
-        """Test job creation for main user"""
-        print(f"\n--- Testing job creation for main user ---")
-
-        # Ensure we're logged in as main user
-        login_response = self.client.login(self.main_user_email, self.main_user_password)
-        if login_response.status_code == 200:
-            self.client.set_access_token(login_response.json()['accessToken'])
-        else:
-            print(f"❌ Cannot create job - login failed with status {login_response.status_code}")
-            return
-
-        # Try to create a job (may fail if no clusters exist)
-        response = self.client.create_job(
-            cluster_id=1,  # Assuming cluster ID 1 exists
-            run_command="python test.py",
-            setup="echo 'Job setup'",
-            work_dir=".",
-            mount="/tmp",  # Add required mount parameter
-            cloud="aws"
-        )
-
-        print(f"Job creation response status: {response.status_code}")
-        try:
-            response_data = response.json()
-            print(f"Job creation response: {json.dumps(response_data, indent=2)}")
-        except:
-            print(f"Job creation response text: {response.text}")
-
-        # Handle both success and expected failure cases
-        if response.status_code == 200:
-            print("✓ Job creation successful")
-        else:
-            print(f"⚠ Job creation failed (may be expected): {response.status_code}")
-            print("This might be due to missing clusters or other dependencies")
-
-    def test_05_invite_user(self):
+    def test_04_invite_user(self):
         """Test user invitation"""
         print(f"\n--- Testing user invitation: {self.invited_user_email} ---")
 
@@ -756,7 +681,7 @@ class FullWorkflowIntegrationTests(BaseIntegrationTest):
         else:
             print(f"⚠ User invitation failed: {response.status_code}")
 
-    def test_06_login_invited_user(self):
+    def test_05_login_invited_user(self):
         """Test login for invited user"""
         print(f"\n--- Testing login for invited user: {self.invited_user_email} ---")
 
@@ -780,7 +705,7 @@ class FullWorkflowIntegrationTests(BaseIntegrationTest):
             print(f"❌ Invited user login failed: {response.status_code}")
             return
 
-    def test_07_create_cluster_invited_user(self):
+    def test_06_create_cluster_invited_user(self):
         """Test cluster creation for invited user"""
         print(f"\n--- Testing cluster creation for invited user ---")
 
@@ -812,40 +737,7 @@ class FullWorkflowIntegrationTests(BaseIntegrationTest):
         else:
             print(f"⚠ Invited user cluster creation failed: {response.status_code}")
 
-    def test_08_create_job_invited_user(self):
-        """Test job creation for invited user"""
-        print(f"\n--- Testing job creation for invited user ---")
-
-        # Login as invited user
-        login_response = self.client.login(self.invited_user_email, self.invited_user_password)
-        if login_response.status_code == 200:
-            self.client.set_access_token(login_response.json()['accessToken'])
-        else:
-            print(f"❌ Cannot create job - invited user login failed with status {login_response.status_code}")
-            return
-
-        response = self.client.create_job(
-            cluster_id=2,  # Assuming cluster ID 2 for invited user
-            run_command="python test.py",
-            setup="echo 'Invited user job setup'",
-            work_dir=".",
-            mount="/tmp",  # Add required mount parameter
-            cloud="aws"
-        )
-
-        print(f"Invited user job creation response status: {response.status_code}")
-        try:
-            response_data = response.json()
-            print(f"Invited user job creation response: {json.dumps(response_data, indent=2)}")
-        except:
-            print(f"Invited user job creation response text: {response.text}")
-
-        if response.status_code == 200:
-            print("✓ Invited user job creation successful")
-        else:
-            print(f"⚠ Invited user job creation failed: {response.status_code}")
-
-    def test_09_verify_main_user_clusters_and_jobs(self):
+    def test_07_verify_main_user_clusters_and_jobs(self):
         """Test listing clusters and jobs for main user - should show 2 clusters and 2 jobs"""
         print(f"\n--- Testing cluster and job listing for main user ---")
 

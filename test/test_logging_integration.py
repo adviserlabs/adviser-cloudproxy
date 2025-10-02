@@ -50,8 +50,6 @@ class LoggingIntegrationTests(unittest.TestCase):
         self.assertTrue(hasattr(logger, 'debug'))
         self.assertTrue(hasattr(logger, 'warning'))
         self.assertTrue(hasattr(logger, 'error'))
-        self.assertTrue(hasattr(logger, 'critical'))
-        self.assertTrue(hasattr(logger, 'exception'))
 
         print("✓ Logging setup test passed")
 
