@@ -1,6 +1,8 @@
-from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_serializer
-from ..utils.constants import AWS_REGIONS, AZURE_REGIONS, AWS_INSTANCE_TYPES, AZURE_INSTANCE_TYPES
+from rest_framework import serializers
+
+from api.utils.constants import AWS_REGIONS, AZURE_REGIONS
+
 
 @extend_schema_serializer(
     component_name="ClusterCreateSerializer"
@@ -23,7 +25,12 @@ class ClusterCreateSerializer(serializers.Serializer):
         help_text="Instance type for the cluster (e.g., p3.2xlarge)"
     )
 
-    work_dir = serializers.CharField(
+    workdir = serializers.CharField(
+        required=False,
+        help_text="Working directory path within the cluster"
+    )
+
+    work_dir = serializers.CharField( # DEPRECATED
         required=False,
         help_text="Working directory path within the cluster"
     )
@@ -44,12 +51,22 @@ class ClusterCreateSerializer(serializers.Serializer):
         help_text="Number of instances to launch in the cluster (default: 1)"
     )
 
-    storage_size_gib = serializers.IntegerField(
+    disk_size = serializers.IntegerField(
         required=False,
         help_text="Disk size in GiB for each instance in the cluster"
     )
 
-    nodeos_image_id = serializers.CharField(
+    storage_size_gib = serializers.IntegerField( # DEPRECATED
+        required=False,
+        help_text="Disk size in GiB for each instance in the cluster"
+    )
+
+    image_id = serializers.CharField(
+        required=False,
+        help_text="Custom AMI ID for ARM64 instances (e.g., ami-12345678). If not specified, Skypilot will auto-select x86_64 AMI."
+    )
+
+    nodeos_image_id = serializers.CharField( # DEPRECATED
         required=False,
         help_text="Custom AMI ID for ARM64 instances (e.g., ami-12345678). If not specified, Skypilot will auto-select x86_64 AMI."
     )
@@ -82,7 +99,13 @@ class ClusterCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError("Number of nodes must be a positive integer.")
         return value
 
-    def validate_storage_size_gib(self, value):
+    def validate_disk_size(self, value):
+        """Validate that the disk size is a positive integer."""
+        if value is not None and value <= 0:
+            raise serializers.ValidationError("Disk size must be a positive integer (in GiB).")
+        return value
+
+    def validate_storage_size_gib(self, value): # DEPRECATED
         """Validate that the storage size is a positive integer."""
         if value is not None and value <= 0:
             raise serializers.ValidationError("Storage size must be a positive integer (in GiB).")

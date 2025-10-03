@@ -1,4 +1,4 @@
-def generate_name(number):
+def generate_name(number: int) -> str:
     """
     Generate a name from a number using hex conversion and phonetic mapping.
 
@@ -30,9 +30,6 @@ def generate_name(number):
     base64_digits = to_base64(num_int)
     # Use digits in natural order (least significant first, which is what we want)
     digits = base64_digits
-
-    # Base64 character set in order: A-Z, a-z, 0-9, +, /
-    b64_chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 
     # 64 name starts, this list is perfectly-ordered (a-z, a-z, a-z, etc)
     name_starts = [
@@ -81,16 +78,3 @@ def generate_name(number):
             name += wahs[char_index]
 
     return name
-
-
-def generate_name_from_id(cluster_id):
-    """
-    Generate a cluster name from a cluster ID.
-
-    Args:
-        cluster_id: int - the cluster ID to convert to a name
-
-    Returns:
-        str: Generated cluster name using deterministic phonetic mapping
-    """
-    return generate_name(cluster_id)

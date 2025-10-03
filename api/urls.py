@@ -25,7 +25,7 @@ from django.urls import path
 
 urlpatterns = [
     # Original endpoints
-    path('v1/cluster/create/', ClusterCreateView.as_view()),
+    path('v1/cluster/create/', ClusterCreateView.as_view()), # DEPRECATED
     path('v1/cluster/delete/<str:cluster_id>/', ClusterDeleteView.as_view()), # DEPRECATED
     path('v1/job/run/', AdviserRunView.as_view()),
     path('health/', HealthCheckView.as_view()),
@@ -65,6 +65,7 @@ urlpatterns = [
     path('v1/payment/org/', check_activated_account(OrganizationPaymentMethodView.as_view())),
 
     # Cluster endpoints
+    path('v1/cluster/', check_activated_account(ClusterView.as_view())),
     path('v1/cluster/<int:id>/', check_activated_account(ClusterView.as_view())),
 
     # Signup endpoint

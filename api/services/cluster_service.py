@@ -1,9 +1,10 @@
+from api.models import User, Cluster
+from api.services import aws_service, azure_service
+from api.utils.logger import StructuredLogger
+from api.utils.name_generator import generate_name
+from api.utils.status_constants import validate_cluster_status
 from django.utils import timezone
 
-from api.utils.logger import StructuredLogger
-from ..models import User, Cluster
-from ..utils.name_generator import generate_name_from_id
-from ..utils.status_constants import validate_cluster_status
 
 class ClusterService:
     def __init__(self):
@@ -42,7 +43,7 @@ class ClusterService:
 
             # Generate short_name from cluster ID if not provided
             if short_name is None:
-                short_name = generate_name_from_id(cluster.id)
+                short_name = generate_name(cluster.id)
 
             # Update cluster name and short_name based on org_id and id
             cluster.name = f'adviser-org-{user.org.id}-clst-{cluster.id}'
@@ -97,7 +98,6 @@ class ClusterService:
                                  current_status="DELETED",
                                  attempted_status=validated_status,
                                  operation="cluster_status_update_blocked")
-                    return False  # Return False to indicate no update was performed
 
                 # Perform the status update
                 if validated_status == "DELETED":
@@ -109,7 +109,6 @@ class ClusterService:
                     current_cluster.status = validated_status
 
                 current_cluster.save()
-                return True
 
         except Exception as e:
             raise Exception(f"Error updating cluster status: {str(e)}")
@@ -424,3 +423,20 @@ class ClusterService:
             raise Exception(f"Error getting cluster: {str(e)}")
 
 cluster_service = ClusterService()
+
+def get_envs(logger: StructuredLogger, org, cloud: str):
+    if cloud == "azure":
+        credentials = azure_service.get_credentials(logger, org)
+        return {
+            "AZURE_CLIENT_ID": credentials['azureClientId'],
+            "AZURE_CLIENT_SECRET": credentials['azureClientSecret'],
+            "AZURE_TENANT_ID": credentials['azureTenantId'],
+            "AZURE_SUBSCRIPTION_ID": credentials['azureSubscriptionId'],
+        }
+    else:
+        credentials = aws_service.get_credentials(logger, org)
+        return {
+            "AWS_ACCESS_KEY_ID": credentials['accessKeyId'],
+            "AWS_SECRET_ACCESS_KEY": credentials['secretAccessKey'],
+            "AWS_SESSION_TOKEN": credentials['sessionToken'],
+        }
