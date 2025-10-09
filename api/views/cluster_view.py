@@ -16,7 +16,7 @@ from api.models import Cluster
 from api.serializers.cluster_create_serializers import ClusterCreateSerializer
 from api.services import job_service
 from api.services.cluster_service import cluster_service, get_envs
-from api.utils import get_org_from_request
+from api.utils import get_org_from_request, get_user_from_request
 from api.utils.constants import WORK_DIR_UPLOADS_DIR
 from api.utils.file_utils import unzip_and_rename
 from api.utils.logger import get_structured_logger
@@ -52,8 +52,10 @@ class ClusterView(APIView):
             org = get_org_from_request(logger, request)
             logger.context(org_id=org.id)
 
+            user = get_user_from_request(logger, request)
+            logger.context(user_id=user.id)
+
             setup = serializer.validated_data.get("setup")
-            workdir = serializer.validated_data.get("workdir")
             num_nodes = serializer.validated_data.get("num_nodes")
             cloud = serializer.validated_data.get("cloud")
             instance_type = serializer.validated_data.get("instance_type")
@@ -61,13 +63,11 @@ class ClusterView(APIView):
             image_id = serializer.validated_data.get("image_id")
             stores = serializer.validated_data.get("stores")
 
-            envs = get_envs(logger, org, cloud)
-
             cluster = Cluster.objects.create(
                 org_id=org.id,
+                user_id=user.id,
                 cloud=cloud,
                 status=ClusterStatus.PENDING,
-                work_dir=workdir,
                 setup=setup,
                 instance_type=instance_type,
                 region=region,
@@ -81,6 +81,8 @@ class ClusterView(APIView):
             cluster.short_name = generate_name(cluster.id)
             cluster.save()
 
+            envs = get_envs(logger, org, cloud)
+
             zip_file = request.FILES['zip_file']
             zip_file_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster.name}_workdir_{zip_file.name}"
             default_storage.save(zip_file_path, ContentFile(zip_file.read()))
@@ -91,7 +93,7 @@ class ClusterView(APIView):
             task = sky.Task(setup=setup, envs=envs, workdir=workdir, num_nodes=num_nodes, resources=resources)
 
             output_stream = SkyPilotIO()
-            _ = output_stream.write(f"Creating cluster {cluster.name}...\n")
+            _ = output_stream.write(f"⚙︎ Creating cluster: {cluster.name}\n")
 
             logger.debug("sky launch", setup=setup, envs=envs.keys(), workdir=workdir, num_nodes=num_nodes, cloud=cloud, instance_type=instance_type, region=region, image_id=image_id, cluster_name=cluster.name)
 
@@ -110,15 +112,19 @@ class ClusterView(APIView):
                 while status == ClusterStatus.PENDING:
                     sky_status = sky.get(sky.job_status(handle.get_cluster_name(), [job_id]))[job_id]
 
+                    symbol = "⚙︎"
                     if sky_status == sky.JobStatus.SUCCEEDED:
+                        symbol = "✓"
                         status = ClusterStatus.READY
                     elif sky_status == sky.JobStatus.FAILED_SETUP:
                         _ = sky.tail_logs(handle.get_cluster_name(), job_id, False, output_stream=output_stream)
+                        symbol = "!"
                         status = ClusterStatus.DELETED
                     elif sky_status in [sky.JobStatus.FAILED, sky.JobStatus.CANCELLED]:
+                        symbol = "!"
                         status = ClusterStatus.DELETED
 
-                    _ = output_stream.write(f"Adviser Cluster Status: {status}\n")
+                    _ = output_stream.write(f"{symbol} Adviser cluster status: {status}\n")
 
                 output_stream.close()
                 cluster_service.update_cluster_status(logger, cluster.id, status)

@@ -1,3 +1,4 @@
+from sqlalchemy.orm.decl_api import RegistryType
 from api.models import User, Cluster
 from api.services import aws_service, azure_service
 from api.utils.logger import StructuredLogger
@@ -424,19 +425,32 @@ class ClusterService:
 
 cluster_service = ClusterService()
 
-def get_envs(logger: StructuredLogger, org, cloud: str):
+def get_envs(logger: StructuredLogger, org, cloud: str, container_image_uri: str | None = None, registry_username: str | None = None, registry_password: str | None = None) -> dict[str, str]:
+    envs: dict[str, str] = {}
+
     if cloud == "azure":
         credentials = azure_service.get_credentials(logger, org)
-        return {
-            "AZURE_CLIENT_ID": credentials['azureClientId'],
-            "AZURE_CLIENT_SECRET": credentials['azureClientSecret'],
-            "AZURE_TENANT_ID": credentials['azureTenantId'],
-            "AZURE_SUBSCRIPTION_ID": credentials['azureSubscriptionId'],
-        }
-    else:
+        envs["AZURE_CLIENT_ID"] = credentials["azureClientId"]
+        envs["AZURE_CLIENT_SECRET"] = credentials["azureClientSecret"]
+        envs["AZURE_TENANT_ID"] = credentials["azureTenantId"]
+        envs["AZURE_SUBSCRIPTION_ID"] = credentials["azureSubscriptionId"]
+
+    if cloud == "aws":
         credentials = aws_service.get_credentials(logger, org)
-        return {
-            "AWS_ACCESS_KEY_ID": credentials['accessKeyId'],
-            "AWS_SECRET_ACCESS_KEY": credentials['secretAccessKey'],
-            "AWS_SESSION_TOKEN": credentials['sessionToken'],
-        }
+        envs["AWS_ACCESS_KEY_ID"] = credentials["accessKeyId"]
+        envs["AWS_SECRET_ACCESS_KEY"] = credentials["secretAccessKey"]
+        envs["AWS_SESSION_TOKEN"] = credentials["sessionToken"]
+
+    if container_image_uri and registry_username and registry_password:
+        envs["SKYPILOT_DOCKER_SERVER"] = get_registry_server(container_image_uri)
+        envs["SKYPILOT_DOCKER_USERNAME"] = registry_username
+        envs["SKYPILOT_DOCKER_PASSWORD"] = registry_password
+
+    return envs
+
+def get_registry_server(container_image_uri: str) -> str:
+    # Extract registry server from URI (e.g., "docker.io/ubuntu:22.04" -> "docker.io")
+    # or "my-registry.com/my-image:latest" -> "my-registry.com"
+    if "/" in container_image_uri:
+        return container_image_uri.split("/")[0]
+    return ""

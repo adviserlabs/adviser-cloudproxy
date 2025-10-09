@@ -15,6 +15,7 @@ from .views.job_view import UserJobsView, UserJobDetailView
 from .views.org_clusters_view import OrgClustersView
 from .views.org_user_clusters_view import OrgUserClustersView
 from .views.payment_view import OrganizationPaymentMethodView
+from .views.run_view import RunView
 from .views.signup_view import SignupView
 from .views.store_view import StoreView
 from .views.user_cluster_view import UserClusterView
@@ -27,7 +28,7 @@ urlpatterns = [
     # Original endpoints
     path('v1/cluster/create/', ClusterCreateView.as_view()), # DEPRECATED
     path('v1/cluster/delete/<str:cluster_id>/', ClusterDeleteView.as_view()), # DEPRECATED
-    path('v1/job/run/', AdviserRunView.as_view()),
+    path('v1/job/run/', AdviserRunView.as_view()), # DEPRECATED
     path('health/', HealthCheckView.as_view()),
     path('auth/', AuthCheckView.as_view()),
     path('auth-debug/', AuthDebugView.as_view()),
@@ -67,6 +68,9 @@ urlpatterns = [
     # Cluster endpoints
     path('v1/cluster/', check_activated_account(ClusterView.as_view())),
     path('v1/cluster/<int:id>/', check_activated_account(ClusterView.as_view())),
+
+    # Run endpoint
+    path('v1/run/', RunView.as_view()),
 
     # Signup endpoint
     path('v1/signup/', SignupView.as_view()),

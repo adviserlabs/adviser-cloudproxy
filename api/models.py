@@ -6,6 +6,7 @@
 #   * Remove `managed = False` lines if you wish to allow Django to create, modify, and delete the table
 # Feel free to rename the models, but don't rename db_table values or field names.
 from django.db import models
+from typing_extensions import Self
 
 
 class PrismaMigrations(models.Model):
@@ -38,13 +39,13 @@ class Cluster(models.Model):
     setup = models.CharField(max_length=191, blank=True, null=True)
     status = models.CharField(max_length=7)
     org_id = models.IntegerField()
-    work_dir = models.CharField(max_length=191)
+    work_dir = models.CharField(max_length=191) # DEPRECATED
     instance_type = models.CharField(max_length=256)
     region = models.CharField(max_length=256)
     user_id = models.CharField(max_length=191)
     created_at = models.DateTimeField()
     deleted_at = models.DateTimeField(blank=True, null=True)
-    instance_count = models.IntegerField(blank=True, null=True)
+    instance_count = models.IntegerField(blank=True, null=True) # DEPRECATED
     nodeos_image_id = models.CharField(max_length=256, blank=True, null=True)
     short_name = models.CharField(max_length=24, blank=True, null=True, help_text='Short name for cluster (max 24 UTF-8 characters)')
     stores = models.CharField(max_length=2048, blank=True, null=True)
@@ -53,6 +54,25 @@ class Cluster(models.Model):
     class Meta:
         managed = True
         db_table = 'cluster'
+
+    # Only use a cluster to run a job if it is a superset of the required cluster
+    def issuperset(self, required: Self) -> tuple[bool, str]:
+        message = f"Cluster {self.name} has %s=%s but %s is required"
+
+        if required.stores and not set(str(self.stores).split(",")).issuperset(set(str(required.stores).split(","))):
+            return False, message.format("stores", self.stores, required.stores)
+        if required.num_nodes and self.num_nodes < required.num_nodes:
+            return False, message.format("num_nodes", self.num_nodes, required.num_nodes)
+        if required.cloud and self.cloud != required.cloud:
+            return False, message.format("cloud", self.cloud, required.cloud)
+        if required.instance_type and self.instance_type != required.instance_type:
+            return False, message.format("instance_type", self.instance_type, required.instance_type)
+        if required.region and self.region != required.region:
+            return False, message.format("region", self.region, required.region)
+        if required.nodeos_image_id and self.nodeos_image_id != required.nodeos_image_id:
+            return False, message.format("nodeos_image_id", self.nodeos_image_id, required.nodeos_image_id)
+
+        return True, ""
 
 
 class Job(models.Model):

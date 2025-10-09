@@ -10,7 +10,7 @@ class AzureService:
         self.is_azure_enabled = os.environ.get("ENABLE_AZURE", "False") != "False"
         self.azure_tenant_id = os.environ.get("AZURE_TENANT_ID", "mock-tenant-id")
 
-    def get_credentials(self, logger: StructuredLogger, org: Organization):
+    def get_credentials(self, logger: StructuredLogger, org: Organization) -> dict[str, str]:
         """Get Azure credentials for the specified user"""
 
         # If Azure is disabled, return mock credentials
@@ -40,10 +40,10 @@ class AzureService:
 
         # Return the Azure credentials
         credentials = {
-            "azureClientId": org.azure_application_id,
-            "azureClientSecret": org.azure_client_secret,
+            "azureClientId": str(org.azure_application_id),
+            "azureClientSecret": str(org.azure_client_secret),
             "azureTenantId": self.azure_tenant_id,
-            "azureSubscriptionId": org.azure_subscription_id,
+            "azureSubscriptionId": str(org.azure_subscription_id),
         }
 
         # DEBUG: Log the final credentials being returned

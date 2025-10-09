@@ -32,7 +32,7 @@ class AdviserRunSerializer(serializers.Serializer):
         help_text="Instance type for the cluster (e.g., p3.2xlarge). Required when no cluster_id is provided."
     )
 
-    work_dir = serializers.CharField(
+    work_dir = serializers.CharField( # DEPRECATED
         required=False,
         help_text="Working directory path within the cluster"
     )
@@ -105,6 +105,10 @@ class AdviserRunSerializer(serializers.Serializer):
                 raise serializers.ValidationError(
                     f"When no cluster_id is provided, these fields are required: {', '.join(missing_fields)}"
                 )
+
+        registry_params = [attrs.get('container_image_uri'), attrs.get('registry_username'), attrs.get('registry_password')]
+        if any(registry_params) and not all(registry_params):
+            raise serializers.ValidationError("Must pass all three registry parameters")
 
         return attrs
 

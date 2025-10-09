@@ -13,18 +13,14 @@ class AWSService:
         """Get AWS role ARN from account ID and role name"""
         return f"arn:aws:iam::{account_id}:role/{role}"
 
-    def assume_role(self, logger: StructuredLogger, account_id, role_name):
+    def assume_role(self, logger: StructuredLogger, account_id, role_name) -> dict[str, str]:
         """Assume the specified AWS role"""
         sts_client = boto3.client('sts')
         role_arn = self.get_role_arn(account_id, role_name)
 
         try:
             logger.debug("Attempting to assume AWS role", account_id=account_id, role_name=role_name, role_arn=role_arn, operation="assume_role")
-            response = sts_client.assume_role(
-                RoleArn=role_arn,
-                RoleSessionName="AssumeRoleSession"
-            )
-            credentials = response['Credentials']
+            credentials = sts_client.assume_role(RoleArn=role_arn, RoleSessionName="AssumeRoleSession")["Credentials"]
             logger.debug("Successfully assumed AWS role", account_id=account_id, role_name=role_name, operation="assume_role")
 
             return {

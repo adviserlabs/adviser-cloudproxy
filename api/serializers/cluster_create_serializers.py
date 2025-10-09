@@ -25,11 +25,6 @@ class ClusterCreateSerializer(serializers.Serializer):
         help_text="Instance type for the cluster (e.g., p3.2xlarge)"
     )
 
-    workdir = serializers.CharField(
-        required=False,
-        help_text="Working directory path within the cluster"
-    )
-
     work_dir = serializers.CharField( # DEPRECATED
         required=False,
         help_text="Working directory path within the cluster"
