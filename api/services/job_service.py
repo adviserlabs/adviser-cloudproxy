@@ -208,9 +208,6 @@ class JobService:
                     "bucket_name": job.bucket_name,
                     "region": job.cluster.region if job.cluster else None,
                     "cluster_name": job.cluster.name if job.cluster else None,
-                    "container": job.container,
-                    "image_id": job.image_id,
-                    "registry_server": job.registry_server
                 }
                 jobs_list.append(job_dict)
 

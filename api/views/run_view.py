@@ -67,6 +67,8 @@ class RunView(APIView):
                 # Verify that the cluster exists
                 try:
                     cluster = Cluster.objects.get(org_id=org.id, id=cluster_id)
+                    if cluster.status != ClusterStatus.READY:
+                        return Response({'error': f"Cluster {cluster_id} is not READY"}, status=status.HTTP_400_BAD_REQUEST)
                 except Cluster.DoesNotExist:
                     return Response({'error': f"Cluster {cluster_id} not found"}, status=status.HTTP_404_NOT_FOUND)
 

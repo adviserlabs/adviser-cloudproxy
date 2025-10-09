@@ -3,6 +3,7 @@ import threading
 
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
+from django.db import transaction
 from django.http import StreamingHttpResponse
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema, OpenApiResponse
@@ -162,8 +163,10 @@ class ClusterView(APIView):
             try:
                 cluster = Cluster.objects.get(id=id, org_id=org.id)
                 logger.debug(f"Found cluster {cluster.id}")
+                if cluster.status == ClusterStatus.DELETED:
+                    return Response({"error": f"Cluster {cluster.id} is already deleted"}, status=status.HTTP_400_BAD_REQUEST)
             except Cluster.DoesNotExist as e:
-                logger.error(f"Failed to find cluster {id}", error=e)
+                logger.error(f"Cluster {id} not found", error=e)
                 return Response(status=status.HTTP_404_NOT_FOUND)
 
             try:
