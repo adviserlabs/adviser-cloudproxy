@@ -84,21 +84,26 @@ class RunView(APIView):
                         logger.info(f"Found Adviser cluster {cluster.name} with matching requirements")
                         break
 
-                # Create a temporary cluster
                 if not cluster:
-                    cluster = required
+                    logger.info("No READY Adviser clusters found with matching requirements, creating temporary cluster")
                     is_temporary = True
 
-                    cluster.org_id = org.id
-                    cluster.user_id = user.id
-                    cluster.status = ClusterStatus.PENDING
+                    cluster = Cluster.objects.create(
+                        org_id=org.id,
+                        user_id=user.id,
+                        status=ClusterStatus.PENDING,
+                        setup=serializer.validated_data.get("setup"),
+                        created_at=timezone.now(),
+                        stores=required.stores,
+                        num_nodes=required.num_nodes,
+                        cloud=required.cloud,
+                        instance_type=required.instance_type,
+                        region=required.region,
+                        nodeos_image_id=required.nodeos_image_id,
+                    )
+
                     cluster.name = f'adviser-org-{org.id}-clst-{cluster.id}'
                     cluster.short_name = generate_name(cluster.id)
-                    cluster.setup = serializer.validated_data.get("setup")
-                    cluster.created_at = timezone.now()
-
-                    logger.info(f"No Adviser clusters found with matching requirements, creating temporary cluster {cluster.name}")
-
                     cluster.save()
 
             envs: dict[str, str] = get_envs(logger, org, cluster.cloud, container_image_uri, registry_username, registry_password)
