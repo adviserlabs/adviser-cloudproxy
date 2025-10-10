@@ -188,8 +188,6 @@ class ClusterView(APIView):
         # Make a best effort to delete the SkyPilot cluster, but always return 200 no matter the outcome
         try:
             envs = get_envs(logger, org, cluster.cloud)
-            # This allows the API server to tear down clusters created with different Azure service principals
-            envs["SKYPILOT_SKIP_CLOUD_IDENTITY_CHECK"] = "1"
             os.environ.update(**envs)
 
             logger.debug("sky down", cluster_name=cluster.name, envs=envs.keys())

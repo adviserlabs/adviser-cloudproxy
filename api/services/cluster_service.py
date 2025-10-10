@@ -434,6 +434,8 @@ def get_envs(logger: StructuredLogger, org, cloud: str, container_image_uri: str
         envs["AZURE_CLIENT_SECRET"] = credentials["azureClientSecret"]
         envs["AZURE_TENANT_ID"] = credentials["azureTenantId"]
         envs["AZURE_SUBSCRIPTION_ID"] = credentials["azureSubscriptionId"]
+        # This allows the API server to access clusters created with different Azure service principals
+        envs["SKYPILOT_SKIP_CLOUD_IDENTITY_CHECK"] = "1"
 
     if cloud == "aws":
         credentials = aws_service.get_credentials(logger, org)

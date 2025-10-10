@@ -22,6 +22,7 @@ from api.utils.name_generator import generate_name
 from api.utils.secret_utils import aws_secret_access_key_key, azure_client_secret_key, get_secret
 from api.utils.skypilot_io import SkyPilotIO, streaming_content
 from api.utils.status_constants import ClusterStatus, JobStatus
+from api.utils.store_utils import add_store_with_retries
 from private_skypilot import sky
 from private_skypilot.sky.data.mounting_utils import get_az_mount_install_cmd, get_az_mount_cmd, get_mounting_command, get_s3_mount_cmd, get_s3_mount_install_cmd
 
@@ -148,7 +149,6 @@ class RunView(APIView):
                 status=JobStatus.STARTED,
                 work_dir=workdir,
                 run=run,
-                setup=setup,
                 mount=mount,
                 cloud=cluster.cloud,
                 created_at=timezone.now(),
@@ -162,12 +162,13 @@ class RunView(APIView):
             job.save()
 
             store_type = sky.StoreType.AZURE if cluster.cloud == 'azure' else sky.StoreType.S3
-            storage_mounts = {mount: sky.Storage(name=job.bucket_name, stores=[store_type], persistent=False)}
+            storage = sky.Storage(name=job.bucket_name, persistent=False)
+            storage_mounts = {mount: storage}
 
             task = sky.Task(setup=setup, run=run, envs=envs, workdir=workdir, num_nodes=cluster.num_nodes, storage_mounts=storage_mounts)
             if is_temporary:
                 cloud = sky.Azure() if cluster.cloud == 'azure' else sky.AWS()
-                task.set_resources(sky.Resources(cloud, cluster.instance_type, region=cluster.region, image_id=cluster.nodeos_image_id))
+                task = task.set_resources(sky.Resources(cloud, cluster.instance_type, region=cluster.region, image_id=cluster.nodeos_image_id))
 
             output_stream = SkyPilotIO()
             _ = output_stream.write(f"⚙︎ Running on cluster: {cluster.name}\n")
@@ -176,6 +177,8 @@ class RunView(APIView):
 
             def stream():
                 os.environ.update(**envs)
+
+                add_store_with_retries(storage, store_type, cluster.region)
 
                 job_id, handle = sky.stream_and_get(sky.launch(task, cluster.name, down=is_temporary), output_stream=output_stream)
                 if not (job_id and handle):

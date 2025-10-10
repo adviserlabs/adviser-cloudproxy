@@ -84,7 +84,7 @@ class Job(models.Model):
     status = models.CharField(max_length=24, default='PENDING', help_text='Valid values: PENDING, TRANSFER, DEPLOYED, STARTED, RUNNING, IDLE, SUCCESS, FAIL')
     work_dir = models.CharField(max_length=191)
     run = models.CharField(max_length=191)
-    setup = models.CharField(max_length=191, blank=True, null=True)
+    setup = models.CharField(max_length=191, blank=True, null=True) # DEPRECATED
     mount = models.CharField(max_length=191, blank=True, null=True)
     created_at = models.DateTimeField()
     completed_at = models.DateTimeField(blank=True, null=True)
