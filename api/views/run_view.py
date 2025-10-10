@@ -80,9 +80,10 @@ class RunView(APIView):
                 cluster = None
 
                 # Try to find a READY cluster with matching requirements
-                for cluster in Cluster.objects.filter(org_id=org.id, status=ClusterStatus.READY):
-                    ok, message = cluster.issuperset(required)
+                for ready_cluster in Cluster.objects.filter(org_id=org.id, status=ClusterStatus.READY):
+                    ok, message = ready_cluster.issuperset(required)
                     if ok:
+                        cluster = ready_cluster
                         logger.info(f"Found Adviser cluster {cluster.name} with matching requirements")
                         break
 
