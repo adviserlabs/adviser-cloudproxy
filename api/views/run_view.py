@@ -133,7 +133,12 @@ class RunView(APIView):
 
             if cluster.stores:
                 for store in cluster.stores.split(","):
+                    logger.debug(f"Adding store {store} to setup")
                     setup_list.append(get_store_setup(store, org.id))
+
+            for store in Store.objects.filter(org_id=org.id, is_global=True):
+                logger.debug(f"Adding global store {store.name} to setup")
+                setup_list.append(get_store_setup(store.name, org.id))
 
             if cluster.setup:
                 setup_list.append(cluster.setup)
@@ -278,7 +283,7 @@ def get_store_setup(store: str, org_id: str) -> str:
             aws_secret_access_key = None
             if store.aws_access_key_id:
                 aws_secret_access_key = get_secret(aws_secret_access_key_key(str(store.org_id), str(store.name)))
-            mount_cmd = f"export AWS_ACCESS_KEY_ID={store.aws_access_key_id}; export AWS_SECRET_ACCESS_KEY={aws_secret_access_key}; {mount_cmd}"
+                mount_cmd = f"export AWS_ACCESS_KEY_ID={store.aws_access_key_id}; export AWS_SECRET_ACCESS_KEY={aws_secret_access_key}; {mount_cmd}"
         else:
             raise Exception("invalid store")
 
