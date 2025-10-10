@@ -1,5 +1,4 @@
 import os
-import re
 import threading
 
 from django.core.files.base import ContentFile
@@ -13,18 +12,17 @@ from rest_framework.views import APIView, Response
 from api.models import Cluster, Job, Store
 from api.serializers.adviser_run_serializers import AdviserRunSerializer
 from api.services import aws_service
-from api.services.cluster_service import get_envs, get_registry_server
+from api.services.cluster_service import get_envs
 from api.utils import get_org_from_request, get_user_from_request
 from api.utils.constants import WORK_DIR_UPLOADS_DIR
 from api.utils.file_utils import copy_adviser_runner_binary, unzip_and_rename, wrap_command_with_adviser_runner
 from api.utils.logger import StructuredLogger, get_structured_logger
 from api.utils.name_generator import generate_name
-from api.utils.secret_utils import aws_secret_access_key_key, azure_client_secret_key, get_secret
+from api.utils.setup import get_container_setup, get_store_setup, join_commands
 from api.utils.skypilot_io import SkyPilotIO, streaming_content
 from api.utils.status_constants import ClusterStatus, JobStatus
 from api.utils.store_utils import add_store_with_retries
 from private_skypilot import sky
-from private_skypilot.sky.data.mounting_utils import get_az_mount_install_cmd, get_az_mount_cmd, get_mounting_command, get_s3_mount_cmd, get_s3_mount_install_cmd
 
 
 class RunView(APIView):
@@ -48,7 +46,6 @@ class RunView(APIView):
             cluster_id = serializer.validated_data.get("cluster_id")
             mount = serializer.validated_data.get("mount")
             container = serializer.validated_data.get("container")
-            container_image_uri = serializer.validated_data.get("container_image_uri")
             registry_username = serializer.validated_data.get("registry_username")
             registry_password = serializer.validated_data.get("registry_password")
             run = serializer.validated_data.get("run")
@@ -60,9 +57,11 @@ class RunView(APIView):
                 instance_type=serializer.validated_data.get("instance_type"),
                 region=serializer.validated_data.get("region"),
                 nodeos_image_id=serializer.validated_data.get("nodeos_image_id"),
+                container_image_uri=serializer.validated_data.get("container_image_uri"),
             )
 
             is_temporary = False
+            setup = None
 
             if cluster_id:
                 # Verify that the cluster exists
@@ -95,7 +94,6 @@ class RunView(APIView):
                         org_id=org.id,
                         user_id=user.id,
                         status=ClusterStatus.PENDING,
-                        setup=serializer.validated_data.get("setup"),
                         created_at=timezone.now(),
                         stores=required.stores,
                         num_nodes=required.num_nodes,
@@ -103,13 +101,30 @@ class RunView(APIView):
                         instance_type=required.instance_type,
                         region=required.region,
                         nodeos_image_id=required.nodeos_image_id,
+                        container_image_uri=required.container_image_uri,
                     )
 
                     cluster.name = f'adviser-org-{org.id}-clst-{cluster.id}'
                     cluster.short_name = generate_name(cluster.id)
                     cluster.save()
 
-            envs: dict[str, str] = get_envs(logger, org, cluster.cloud, container_image_uri, registry_username, registry_password)
+                    setup_list = []
+
+                    if container:
+                        setup_list.append(get_container_setup(cluster.container_image_uri, registry_username, registry_password))
+
+                    if cluster.stores:
+                        for store in cluster.stores.split(","):
+                            logger.debug(f"Adding store {store} to setup")
+                            setup_list.append(get_store_setup(store, org.id))
+
+                    for store in Store.objects.filter(org_id=org.id, is_global=True):
+                        logger.debug(f"Adding global store {store.name} to setup")
+                        setup_list.append(get_store_setup(store.name, org.id))
+
+                    setup = join_commands(setup_list)
+
+            envs: dict[str, str] = get_envs(logger, org, cluster.cloud, cluster.container_image_uri, registry_username, registry_password)
 
             zip_file = request.FILES['zip_file']
             zip_file_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster.name}_workdir_{zip_file.name}"
@@ -126,28 +141,9 @@ class RunView(APIView):
             if os.path.exists(f"{workdir}/{mount}"):
                 return Response({"error": f"Mount {mount} already exists in workdir {workdir}"}, status=status.HTTP_400_BAD_REQUEST)
 
-            setup_list = []
-
-            if container:
-                setup_list.append(get_container_setup(container_image_uri, registry_username, registry_password))
-
-            if cluster.stores:
-                for store in cluster.stores.split(","):
-                    logger.debug(f"Adding store {store} to setup")
-                    setup_list.append(get_store_setup(store, org.id))
-
-            for store in Store.objects.filter(org_id=org.id, is_global=True):
-                logger.debug(f"Adding global store {store.name} to setup")
-                setup_list.append(get_store_setup(store.name, org.id))
-
-            if cluster.setup:
-                setup_list.append(cluster.setup)
-
-            setup = " && ".join([f"({x})" for x in setup_list])
-
             run = wrap_command_with_adviser_runner(run)
             if container:
-                run = wrap_run_with_container(logger, workdir, container_image_uri, run)
+                run = wrap_run_with_container(logger, workdir, cluster.container_image_uri, run)
 
             job = Job.objects.create(
                 user=user,
@@ -158,7 +154,6 @@ class RunView(APIView):
                 cloud=cluster.cloud,
                 created_at=timezone.now(),
                 cluster_id=cluster.id,
-                container_image_uri=container_image_uri
             )
             logger.context(job_id=job.id)
 
@@ -185,7 +180,11 @@ class RunView(APIView):
 
                 add_store_with_retries(storage, store_type, cluster.region)
 
-                job_id, handle = sky.stream_and_get(sky.launch(task, cluster.name, down=is_temporary), output_stream=output_stream)
+                if is_temporary:
+                    job_id, handle = sky.stream_and_get(sky.launch(task, cluster.name, down=True), output_stream=output_stream)
+                else:
+                    job_id, handle = sky.stream_and_get(sky.exec(task, cluster.name), output_stream=output_stream)
+
                 if not (job_id and handle):
                     raise Exception("Failed to launch cluster")
 
@@ -231,73 +230,6 @@ class RunView(APIView):
         except Exception as e:
             logger.error(f"Internal Server Error: {e}")
             return Response(status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
-def get_container_setup(container_image_uri: str, registry_username: str, registry_password: str) -> str:
-    return f"docker login {get_registry_server(container_image_uri)} --username {registry_username} --password {registry_password}"
-
-def get_store_setup(store: str, org_id: str) -> str:
-    """
-    Get the setup script for the store, which can be one of the following:
-        1. Azure Blob Storage URL
-        2. Amazon S3 URI
-        3. An Adviser Store, backed by (1) or (2)
-    """
-
-    mount_path = None
-    install_cmd = None
-    mount_cmd = None
-
-    az_re = re.compile(r"https://(.+)\.blob\.core\.windows\.net/(.+)")
-    s3_re = re.compile(r"s3://(.+)")
-
-    az_match = az_re.match(store)
-    s3_match = s3_re.match(store)
-
-    if az_match:
-        mount_path = az_match.group(2)
-        mount_cmd = get_az_mount_cmd(az_match.group(2), az_match.group(1), mount_path)
-    elif s3_match:
-        mount_path = s3_match.group(1)
-        mount_cmd = get_s3_mount_cmd(s3_match.group(1), mount_path)
-    else:
-        store = Store.objects.get(org_id=org_id, name=store)
-        mount_path = str(store.name)
-
-        az_match = az_re.match(store.url)
-        s3_match = s3_re.match(store.url)
-
-        if az_match:
-            azure_client_secret = None
-            if store.azure_client_id and store.azure_tenant_id:
-                azure_client_secret = get_secret(azure_client_secret_key(str(store.org_id), str(store.name)))
-            mount_cmd = get_az_mount_cmd(
-                az_match.group(2),
-                az_match.group(1),
-                mount_path,
-                azure_client_id=store.azure_client_id,
-                azure_client_secret=azure_client_secret,
-                azure_tenant_id=store.azure_tenant_id,
-            )
-        elif s3_match:
-            mount_cmd = get_s3_mount_cmd(bucket_name=s3_match.group(1), mount_path=mount_path)
-            aws_secret_access_key = None
-            if store.aws_access_key_id:
-                aws_secret_access_key = get_secret(aws_secret_access_key_key(str(store.org_id), str(store.name)))
-                mount_cmd = f"export AWS_ACCESS_KEY_ID={store.aws_access_key_id}; export AWS_SECRET_ACCESS_KEY={aws_secret_access_key}; {mount_cmd}"
-        else:
-            raise Exception("invalid store")
-
-    if az_match:
-        install_cmd = get_az_mount_install_cmd()
-    else:
-        install_cmd = get_s3_mount_install_cmd()
-        # Mitigate bug where mount is not populated when accessed immediately
-        mount_cmd += " && sleep 1"
-
-    return get_mounting_command(mount_path, install_cmd, mount_cmd)
-
-def join_commands(commands: list[str]) -> str:
-    return " && ".join([f"({x})" for x in commands])
 
 def wrap_run_with_container(logger: StructuredLogger, workdir: str, container_image_uri: str, run: str) -> str:
     if not container_image_uri:

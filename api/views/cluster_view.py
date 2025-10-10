@@ -7,13 +7,15 @@ from django.db import transaction
 from django.http import StreamingHttpResponse
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema, OpenApiResponse
+from api.utils.setup import join_commands
+from api.views.run_view import get_container_setup, get_store_setup
 from private_skypilot import sky
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from api.models import Cluster
+from api.models import Cluster, Store
 from api.serializers.cluster_create_serializers import ClusterCreateSerializer
 from api.services import job_service
 from api.services.cluster_service import cluster_service, get_envs
@@ -57,30 +59,53 @@ class ClusterView(APIView):
             logger.context(user_id=user.id)
 
             setup = serializer.validated_data.get("setup")
+            container = serializer.validated_data.get("container")
+            container_image_uri = serializer.validated_data.get("container_image_uri")
+            registry_username = serializer.validated_data.get("registry_username")
+            registry_password = serializer.validated_data.get("registry_password")
+            stores = serializer.validated_data.get("stores")
             num_nodes = serializer.validated_data.get("num_nodes")
             cloud = serializer.validated_data.get("cloud")
             instance_type = serializer.validated_data.get("instance_type")
             region = serializer.validated_data.get("region")
             image_id = serializer.validated_data.get("image_id")
-            stores = serializer.validated_data.get("stores")
 
             cluster = Cluster.objects.create(
                 org_id=org.id,
                 user_id=user.id,
                 cloud=cloud,
                 status=ClusterStatus.PENDING,
-                setup=setup,
                 instance_type=instance_type,
                 region=region,
                 num_nodes=num_nodes,
                 nodeos_image_id=image_id,
                 created_at=timezone.now(),
                 stores=stores,
+                container_image_uri=container_image_uri,
             )
 
             cluster.name = f'adviser-org-{cluster.org_id}-clst-{cluster.id}'
             cluster.short_name = generate_name(cluster.id)
             cluster.save()
+
+            setup_list = []
+
+            if container:
+                setup_list.append(get_container_setup(container_image_uri, registry_username, registry_password))
+
+            if cluster.stores:
+                for store in cluster.stores.split(","):
+                    logger.debug(f"Adding store {store} to setup")
+                    setup_list.append(get_store_setup(store, org.id))
+
+            for store in Store.objects.filter(org_id=org.id, is_global=True):
+                logger.debug(f"Adding global store {store.name} to setup")
+                setup_list.append(get_store_setup(store.name, org.id))
+
+            if setup:
+                setup_list.append(setup)
+
+            setup = join_commands(setup_list)
 
             envs = get_envs(logger, org, cloud)
 
@@ -103,9 +128,10 @@ class ClusterView(APIView):
                 os.environ.update(**envs)
 
                 job_id, handle = sky.stream_and_get(sky.launch(task, cluster.name), output_stream=output_stream)
-
                 if not (job_id and handle):
                     raise Exception("Failed to launch cluster")
+
+                _ = sky.tail_logs(handle.get_cluster_name(), job_id, True, output_stream=output_stream)
 
                 # Wait for a terminal state
                 status = ClusterStatus.PENDING
@@ -118,7 +144,6 @@ class ClusterView(APIView):
                         symbol = "✓"
                         status = ClusterStatus.READY
                     elif sky_status == sky.JobStatus.FAILED_SETUP:
-                        _ = sky.tail_logs(handle.get_cluster_name(), job_id, False, output_stream=output_stream)
                         symbol = "!"
                         status = ClusterStatus.DELETED
                     elif sky_status in [sky.JobStatus.FAILED, sky.JobStatus.CANCELLED]:

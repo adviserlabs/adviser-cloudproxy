@@ -68,4 +68,4 @@ def streaming_content(skypilot_io: SkyPilotIO):
         chunk = skypilot_io.read()
         if not chunk:
             break
-        yield chunk.encode('utf-8')
+        yield chunk

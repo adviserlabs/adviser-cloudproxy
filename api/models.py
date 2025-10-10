@@ -36,7 +36,7 @@ class Account(models.Model):
 class Cluster(models.Model):
     name = models.CharField(max_length=256)
     cloud = models.CharField(max_length=191)
-    setup = models.CharField(max_length=191, blank=True, null=True)
+    setup = models.CharField(max_length=191, blank=True, null=True) # DEPRECATED
     status = models.CharField(max_length=7)
     org_id = models.IntegerField()
     work_dir = models.CharField(max_length=191) # DEPRECATED
@@ -50,6 +50,7 @@ class Cluster(models.Model):
     short_name = models.CharField(max_length=24, blank=True, null=True, help_text='Short name for cluster (max 24 UTF-8 characters)')
     stores = models.CharField(max_length=2048, blank=True, null=True)
     num_nodes = models.IntegerField(blank=True, null=True)
+    container_image_uri = models.CharField(max_length=255, blank=True, null=True)
 
     class Meta:
         managed = True
@@ -59,6 +60,8 @@ class Cluster(models.Model):
     def issuperset(self, required: Self) -> tuple[bool, str]:
         message = f"Cluster {self.name} has %s=%s but %s is required"
 
+        if required.container_image_uri and self.container_image_uri != required.container_image_uri:
+            return False, message.format("container_image_uri", self.container_image_uri, required.container_image_uri)
         if required.stores and not set(str(self.stores).split(",")).issuperset(set(str(required.stores).split(","))):
             return False, message.format("stores", self.stores, required.stores)
         if required.num_nodes and self.num_nodes < required.num_nodes:
@@ -93,7 +96,7 @@ class Job(models.Model):
     azure_storage_resource_group = models.CharField(max_length=191, blank=True, null=True)
     cluster = models.ForeignKey(Cluster, models.DO_NOTHING)
     bucket_name = models.CharField(max_length=191, blank=True, null=True)
-    container_image_uri = models.CharField(max_length=256, blank=True, null=True, help_text='Container image URI (e.g., "docker.io/ubuntu:22.04"). If set, job will run in a container.')
+    container_image_uri = models.CharField(max_length=256, blank=True, null=True, help_text='Container image URI (e.g., "docker.io/ubuntu:22.04"). If set, job will run in a container.') # DEPRECATED
 
     class Meta:
         managed = True
