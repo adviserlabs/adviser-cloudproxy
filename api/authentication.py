@@ -289,17 +289,8 @@ class JWTAuthentication(authentication.BaseAuthentication):
                     expected_audience = token_audience
 
             # For issuer, check if they differ only by trailing slash
-            if token_issuer and expected_issuer and token_issuer != expected_issuer:
-                logger.warning("Token issuer does not match expected", extra={
-                    "operation": "decode_jwt",
-                    "token_issuer": token_issuer,
-                    "expected_issuer": expected_issuer,
-                    "warning": "issuer_mismatch"
-                })
-                token_issuer_normalized = token_issuer[:-1] if token_issuer.endswith('/') else token_issuer
-                expected_issuer_normalized = expected_issuer[:-1] if expected_issuer.endswith('/') else expected_issuer
-
-                if token_issuer_normalized == expected_issuer_normalized:
+            if token_issuer and expected_issuer:
+                if token_issuer.rstrip('/') == expected_issuer.rstrip('/'):
                     logger.info("Using issuer from token instead of settings", extra={
                         "operation": "decode_jwt",
                         "token_issuer": token_issuer,
@@ -307,6 +298,13 @@ class JWTAuthentication(authentication.BaseAuthentication):
                         "issuer_adjusted": True
                     })
                     expected_issuer = token_issuer
+                else:
+                    logger.warning("Token issuer does not match expected", extra={
+                        "operation": "decode_jwt",
+                        "token_issuer": token_issuer,
+                        "expected_issuer": expected_issuer,
+                        "warning": "issuer_mismatch"
+                    })
 
             # Validate the JWT token using Auth0's public key with possibly adjusted values
             logger.debug("Decoding token with final parameters", extra={

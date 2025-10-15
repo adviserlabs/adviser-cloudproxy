@@ -131,7 +131,7 @@ class User(models.Model):
     org = models.ForeignKey(Organization, models.DO_NOTHING)
     name = models.CharField(max_length=256)
     status = models.CharField(max_length=8)
-    aws_user_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
+    aws_user_id = models.CharField(unique=True, max_length=256, blank=True, null=True) # DEPRECATED
 
     class Meta:
         managed = True

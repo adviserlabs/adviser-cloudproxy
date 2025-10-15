@@ -21,7 +21,7 @@ uv sync
 # Build the Adviser Runner
 ( cd adviser_runner && make linux )
 
-# Skypilot API server needs AWS and Azure credentials
+# Skypilot API server needs root AWS and Azure credentials to provision new customer accounts
 source .env && export $(grep '^[^#=]\+=' .env | grep -o '^[^=]\+')
 
 # Restart Skypilot
@@ -30,7 +30,7 @@ pkill -f sky || echo " x Skypilot API not already running."
 sleep 1
 pkill -f sky || echo " x Skypilot API not already running. Again."
 
-# This needs to happen now wiht the .env credentials sourced above.
+# This needs to happen now with the .env credentials sourced above.
 # Also this is a good sanity check that Azure+AWS both have proper credentials.
 echo " - Starting Skypilot API server again."
 sky check azure aws
