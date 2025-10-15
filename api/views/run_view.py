@@ -177,49 +177,54 @@ class RunView(APIView):
             logger.debug("sky launch", setup=setup, run=run, envs=envs.keys(), workdir=workdir, num_nodes=cluster.num_nodes, storage_mounts=storage_mounts, cloud=cluster.cloud, instance_type=cluster.instance_type, region=cluster.region, image_id=cluster.nodeos_image_id, cluster_name=cluster.name, down=is_temporary)
 
             def stream():
-                os.environ.update(**envs)
+                try:
+                    # AWS or Azure credentials must be set for the thread and the task
+                    os.environ.update(**envs)
 
-                add_store_with_retries(storage, store_type, cluster.region)
+                    add_store_with_retries(storage, store_type, cluster.region)
 
-                if is_temporary:
-                    job_id, handle = sky.stream_and_get(sky.launch(task, cluster.name, down=True), output_stream=output_stream)
-                else:
-                    job_id, handle = sky.stream_and_get(sky.exec(task, cluster.name), output_stream=output_stream)
+                    if is_temporary:
+                        job_id, handle = sky.stream_and_get(sky.launch(task, cluster.name, down=True), output_stream=output_stream)
+                        if not (job_id and handle):
+                            raise Exception("Failed to launch")
+                    else:
+                        job_id, handle = sky.stream_and_get(sky.exec(task, cluster.name), output_stream=output_stream)
+                        if not (job_id and handle):
+                            raise Exception("Failed to execute")
 
-                if not (job_id and handle):
-                    raise Exception("Failed to launch cluster")
+                    _ = sky.tail_logs(handle.get_cluster_name(), job_id, True, output_stream=output_stream)
 
-                _ = sky.tail_logs(handle.get_cluster_name(), job_id, True, output_stream=output_stream)
+                    is_done = False
 
-                is_done = False
+                    while not is_done:
+                        sky_status = sky.get(sky.job_status(handle.get_cluster_name(), [job_id]))[job_id]
 
-                while not is_done:
-                    sky_status = sky.get(sky.job_status(handle.get_cluster_name(), [job_id]))[job_id]
+                        if sky_status == sky.JobStatus.RUNNING:
+                            job.status = JobStatus.RUNNING
+                            job.save()
+                            cluster.status = ClusterStatus.INUSE
+                            cluster.save()
+                        elif sky_status == sky.JobStatus.SUCCEEDED:
+                            job.status = JobStatus.SUCCESS
+                        elif sky_status in [sky.JobStatus.FAILED_SETUP, sky.JobStatus.FAILED]:
+                            job.status = JobStatus.FAIL
+                        elif sky_status == sky.JobStatus.CANCELLED:
+                            job.status = JobStatus.KILLED
 
-                    if sky_status == sky.JobStatus.RUNNING:
-                        job.status = JobStatus.RUNNING
-                        job.save()
-                        cluster.status = ClusterStatus.INUSE
-                        cluster.save()
-                    elif sky_status == sky.JobStatus.SUCCEEDED:
-                        job.status = JobStatus.SUCCESS
-                    elif sky_status in [sky.JobStatus.FAILED_SETUP, sky.JobStatus.FAILED]:
-                        job.status = JobStatus.FAIL
-                    elif sky_status == sky.JobStatus.CANCELLED:
-                        job.status = JobStatus.KILLED
+                        symbol = "⚙︎"
+                        if job.status in [JobStatus.SUCCESS, JobStatus.FAIL, JobStatus.KILLED]:
+                            is_done = True
+                            symbol = "✓" if job.status == JobStatus.SUCCESS else "!"
+                            job.completed_at = timezone.now()
+                            job.save()
+                            cluster.status = ClusterStatus.DELETED if is_temporary else ClusterStatus.READY
+                            cluster.save()
 
-                    symbol = "⚙︎"
-                    if job.status in [JobStatus.SUCCESS, JobStatus.FAIL, JobStatus.KILLED]:
-                        is_done = True
-                        symbol = "✓" if job.status == JobStatus.SUCCESS else "!"
-                        job.completed_at = timezone.now()
-                        job.save()
-                        cluster.status = ClusterStatus.DELETED if is_temporary else ClusterStatus.READY
-                        cluster.save()
-
-                    _ = output_stream.write(f"{symbol} Adviser cluster: {cluster.status}, Adviser job: {job.status}\n")
-
-                output_stream.close()
+                        _ = output_stream.write(f"{symbol} Adviser cluster: {cluster.status}, Adviser job: {job.status}\n")
+                except Exception as e:
+                    _ = output_stream.write(f"Error while streaming output: {e}")
+                finally:
+                    output_stream.close()
 
             threading.Thread(target=stream).start()
 
