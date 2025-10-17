@@ -75,7 +75,7 @@ class ClusterService:
         except Exception as e:
             raise Exception(f"Error creating cluster: {str(e)}")
 
-    def update_cluster_status(self, logger: StructuredLogger, cluster_id: str, status: str):
+    def update_cluster_status(self, logger: StructuredLogger, cluster_id: int, status: str):
         """Update cluster status in the database avoid errant undoing of DELETED status"""
         # Validate the current status first
         try:

@@ -26,7 +26,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.environ.get("SECRET_KEY")
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get("LOG_LEVEL") == "DEBUG"
+DEBUG = os.environ.get("ADVISER_ENV") == "dev"
 
 ALLOWED_HOSTS = [os.environ.get("PRIVATE_IP"), "acp.adviser.sh", "localhost", "127.0.0.1"]
 
@@ -145,7 +145,7 @@ SKYPILOT_DEBUG = os.getenv("SKYPILOT_DEBUG", "0")
 ADVISER_STREAM_FILTER = os.getenv("ADVISER_STREAM_FILTER", "true").lower() == "true"
 
 # Adviser environment settings
-ADVISER_ENV = os.getenv("ADVISER_ENV", "development")
+ADVISER_ENV = os.getenv("ADVISER_ENV", "dev") # One of prod, stage, dev
 ADVISER_PHASE = os.getenv("ADVISER_PHASE", "PROD")
 
 TEMPLATES = [

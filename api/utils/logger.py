@@ -13,11 +13,10 @@ class SensitiveDataFilter:
         """Check if sensitive data filtering should be skipped based on environment."""
         try:
             from django.conf import settings
-            adviser_env = getattr(settings, 'ADVISER_ENV', None)
-            return adviser_env in ['stage', 'dev']
+            return getattr(settings, "ADVISER_ENV", "") != "prod"
         except ImportError:
             # If Django is not available, check environment variable directly
-            return os.getenv('ADVISER_ENV') in ['stage', 'dev']
+            return os.getenv("ADVISER_ENV") != "prod"
 
     SENSITIVE_PATTERNS = [
         # API Keys and Tokens
