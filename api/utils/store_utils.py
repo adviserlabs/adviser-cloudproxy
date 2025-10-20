@@ -2,12 +2,13 @@ import time
 
 from api.models import Store
 from api.utils.secret_utils import aws_secret_access_key_key, azure_client_secret_key, get_secret
+from private_skypilot import sky
 from .logger import get_structured_logger
 
 
-def add_store_with_retries(storage, storage_type, region):
+def add_store_with_retries(storage: sky.Storage, storage_type, region):
     logger = get_structured_logger()
-    max_retry = 7
+    max_retry = 5
     base_wait_time = 2  # Initial wait time in seconds
 
     # For Azure, authenticate using Azure CLI with service principal credentials
