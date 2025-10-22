@@ -15,10 +15,7 @@ worker_connections = 1000
 proc_name = "acp_adviser_api"
 
 # Logging
-#accesslog = "-"  # Log to stdout
-#errorlog = "-"    # Log to stderr
-accesslog = "../acp-access.log"
-errorlog = "../acp.log"
+errorlog = "-" # Log to stderr
 loglevel = "info"
 
 # Timeout settings for long-lived streaming operations

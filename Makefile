@@ -23,3 +23,10 @@ fmt:
 # Run all tasks
 .PHONY: all
 all: fmt
+
+.PHONY: publish
+publish:
+	aws ecr get-login-password --region us-west-2 | docker login --username AWS --password-stdin 890742587195.dkr.ecr.us-west-2.amazonaws.com
+	docker build -t adviser-cloudproxy .
+	docker tag adviser-cloudproxy:latest 890742587195.dkr.ecr.us-west-2.amazonaws.com/adviser-cloudproxy:latest
+	docker push 890742587195.dkr.ecr.us-west-2.amazonaws.com/adviser-cloudproxy:latest

@@ -30,7 +30,7 @@ class RequestLoggingMiddleware:
         set_current_request_id(request.headers.get('X-Request-ID'))
 
         # Log the request path
-        if not request.path == "/health/":
+        if not request.path == "/api/health/":
             logger.debug(
                 "REQUEST STARTED",
                 method=request.method,
@@ -43,7 +43,7 @@ class RequestLoggingMiddleware:
         response = self.get_response(request)
 
         # Log response details
-        if not (request.path == "/health/" and response.status_code == 200):
+        if not (request.path == "/api/health/" and response.status_code == 200):
             logger.debug(
                 "REQUEST FINISHED",
                 method=request.method,
