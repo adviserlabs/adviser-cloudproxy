@@ -172,7 +172,10 @@ class RunView(APIView):
                 task = task.set_resources(sky.Resources(cloud, cluster.instance_type, region=cluster.region, image_id=cluster.nodeos_image_id))
 
             output_stream = SkyPilotIO()
-            _ = output_stream.write(f"⚙︎ Running on cluster: {cluster.name}\n")
+            if is_temporary:
+                _ = output_stream.write("⚙︎ Creating temporary cluster\n")
+            else:
+                _ = output_stream.write(f"⚙︎ Running on cluster: {cluster.name}\n")
 
             logger.debug("sky launch", setup=setup, run=run, envs=envs.keys(), workdir=workdir, num_nodes=cluster.num_nodes, storage_mounts=storage_mounts, cloud=cluster.cloud, instance_type=cluster.instance_type, region=cluster.region, image_id=cluster.nodeos_image_id, cluster_name=cluster.name, down=is_temporary)
 
