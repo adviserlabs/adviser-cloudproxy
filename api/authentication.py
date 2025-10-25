@@ -2,6 +2,7 @@ import json
 import requests
 from jose import jwt
 from django.conf import settings
+from django.core.cache import cache
 from rest_framework import authentication, exceptions
 from .utils.logger import get_structured_logger
 
@@ -152,21 +153,67 @@ class JWTAuthentication(authentication.BaseAuthentication):
                 })
                 raise exceptions.AuthenticationFailed('Authorization malformed')
 
+            # Get token expiration to calculate cache TTL
+            import time
+            try:
+                unverified_payload = jwt.get_unverified_claims(token)
+                token_exp = unverified_payload.get('exp', 0)
+                current_time = int(time.time())
+
+                # Calculate TTL: token expiration - current time - 10 minutes (600 seconds)
+                # Minimum TTL of 60 seconds to avoid too-short caches
+                cache_ttl = max(60, token_exp - current_time - 600)
+
+                logger.debug("Calculated JWKS cache TTL from token expiration", extra={
+                    "operation": "decode_jwt",
+                    "token_exp": token_exp,
+                    "current_time": current_time,
+                    "cache_ttl": cache_ttl
+                })
+            except Exception as e:
+                # Fallback to 1 hour if we can't read the token exp
+                cache_ttl = 3600
+                logger.warning("Failed to calculate cache TTL from token, using default", extra={
+                    "operation": "decode_jwt",
+                    "error": str(e),
+                    "fallback_ttl": cache_ttl
+                })
+
             # Get the key from Auth0 based on the 'kid'
             try:
                 jwks_url = f"{settings.AUTH0_ISSUER}/.well-known/jwks.json"
-                logger.debug("Fetching JWKS from Auth0", extra={
-                    "operation": "decode_jwt",
-                    "jwks_url": jwks_url,
-                    "auth0_action": "fetch_jwks"
-                })
-                response = requests.get(jwks_url)
-                jwks = response.json()
-                logger.debug("JWKS response received", extra={
-                    "operation": "decode_jwt",
-                    "jwks_response_status": response.status_code,
-                    "auth0_action": "fetch_jwks"
-                })
+                cache_key = f"auth0_jwks_{settings.AUTH0_ISSUER}"
+
+                # Try to get JWKS from cache first
+                jwks = cache.get(cache_key)
+
+                if jwks is None:
+                    # Cache miss - fetch from Auth0
+                    logger.debug("Fetching JWKS from Auth0 (cache miss)", extra={
+                        "operation": "decode_jwt",
+                        "jwks_url": jwks_url,
+                        "auth0_action": "fetch_jwks",
+                        "cache_status": "miss"
+                    })
+                    response = requests.get(jwks_url)
+                    jwks = response.json()
+
+                    # Cache with dynamic TTL based on token expiration
+                    cache.set(cache_key, jwks, cache_ttl)
+
+                    logger.debug("JWKS response received and cached", extra={
+                        "operation": "decode_jwt",
+                        "jwks_response_status": response.status_code,
+                        "auth0_action": "fetch_jwks",
+                        "cache_status": "miss",
+                        "cache_ttl": cache_ttl
+                    })
+                else:
+                    logger.debug("JWKS retrieved from cache", extra={
+                        "operation": "decode_jwt",
+                        "auth0_action": "fetch_jwks",
+                        "cache_status": "hit"
+                    })
 
                 for key in jwks['keys']:
                     if key['kid'] == header['kid']:

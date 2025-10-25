@@ -11,12 +11,12 @@ from rest_framework.views import APIView, Response
 
 from api.models import Cluster, Job, Store
 from api.serializers.adviser_run_serializers import AdviserRunSerializer
-from api.services import aws_service
+from api.services import aws_service, cluster_service
 from api.services.cluster_service import get_envs
 from api.utils import get_org_from_request, get_user_from_request
 from api.utils.constants import WORK_DIR_UPLOADS_DIR
 from api.utils.file_utils import copy_adviser_runner_binary, unzip_and_rename, wrap_command_with_adviser_runner
-from api.utils.logger import StructuredLogger, get_structured_logger
+from api.utils.logger import StructuredLogger, get_structured_logger, inspect_adviser_runner_messages
 from api.utils.name_generator import generate_name
 from api.utils.setup import get_container_setup, get_store_setup, join_commands
 from api.utils.skypilot_io import SkyPilotIO, streaming_content
@@ -205,8 +205,7 @@ class RunView(APIView):
                         if sky_status == sky.JobStatus.RUNNING:
                             job.status = JobStatus.RUNNING
                             job.save()
-                            cluster.status = ClusterStatus.INUSE
-                            cluster.save()
+                            cluster_service.update_cluster_status(logger, cluster.id, ClusterStatus.INUSE)
                         elif sky_status == sky.JobStatus.SUCCEEDED:
                             job.status = JobStatus.SUCCESS
                         elif sky_status in [sky.JobStatus.FAILED_SETUP, sky.JobStatus.FAILED]:
@@ -220,10 +219,10 @@ class RunView(APIView):
                             symbol = "✓" if job.status == JobStatus.SUCCESS else "!"
                             job.completed_at = timezone.now()
                             job.save()
-                            cluster.status = ClusterStatus.DELETED if is_temporary else ClusterStatus.READY
-                            cluster.save()
+                            final_status = ClusterStatus.DELETED if is_temporary else ClusterStatus.READY
+                            cluster_service.update_cluster_status(logger, cluster.id, final_status)
 
-                        _ = output_stream.write(f"{symbol} Adviser cluster: {cluster.status}, Adviser job: {job.status}\n")
+                        _ = output_stream.write(f"{symbol} Adviser cluster: {final_status if is_done else cluster.status}, Adviser job: {job.status}\n")
                 except Exception as e:
                     _ = output_stream.write(f"Error while streaming output: {e}")
                 finally:
@@ -231,7 +230,11 @@ class RunView(APIView):
 
             threading.Thread(target=stream).start()
 
-            response = StreamingHttpResponse(streaming_content(output_stream), content_type='text/plain')
+            # Create inspection callback to parse AdviserRunner status messages
+            def inspect_callback(line):
+                inspect_adviser_runner_messages(line, str(job.id))
+
+            response = StreamingHttpResponse(streaming_content(output_stream, inspect_callback), content_type='text/plain')
             # Prevent proxy/nginx buffering and timeouts
             response['Cache-Control'] = 'no-cache, no-transform'
             response['X-Accel-Buffering'] = 'no'

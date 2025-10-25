@@ -290,19 +290,23 @@ class ClusterService:
 
     def allocate_cluster(self, user_id):
         """Find a READY cluster for the user and change its status to INUSE"""
+        from django.db import transaction
+
         try:
-            # Find a READY cluster for this user using Django ORM
-            cluster = Cluster.objects.filter(
-                user_id=user_id,
-                status='READY'
-            ).order_by('-created_at').first()
+            with transaction.atomic():
+                # Use select_for_update() to acquire row-level lock on the cluster
+                # This prevents race conditions where multiple requests try to allocate the same cluster
+                cluster = Cluster.objects.select_for_update().filter(
+                    user_id=user_id,
+                    status='READY'
+                ).order_by('-created_at').first()
 
-            if not cluster:
-                return None
+                if not cluster:
+                    return None
 
-            # Update the cluster status to INUSE
-            cluster.status = 'INUSE'
-            cluster.save()
+                # Update the cluster status to INUSE within the transaction
+                cluster.status = 'INUSE'
+                cluster.save()
 
             # Convert to dict for easier serialization
             return {

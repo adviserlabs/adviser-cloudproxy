@@ -166,7 +166,8 @@ class JobService:
         """Get all jobs for a specific user, optionally filtered by creation date"""
         try:
             # Start with base query
-            queryset = Job.objects.select_related('cluster').filter(user_id=user_id)
+            # Use select_related to avoid N+1 queries for user and cluster
+            queryset = Job.objects.select_related('cluster', 'user').filter(user_id=user_id)
 
             # Apply since filter if provided
             if since:
@@ -219,8 +220,8 @@ class JobService:
     def get_job_by_id(self, job_id, user_id):
         """Get a specific job by ID for a user"""
         try:
-            # Get job using Django ORM with cluster join to get region
-            job = Job.objects.select_related('cluster').get(id=job_id, user_id=user_id)
+            # Get job using Django ORM with cluster and user joins to avoid N+1 queries
+            job = Job.objects.select_related('cluster', 'user').get(id=job_id, user_id=user_id)
 
             # Convert to dict for easier serialization
             job_dict = {

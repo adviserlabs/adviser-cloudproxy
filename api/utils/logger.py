@@ -345,9 +345,11 @@ def inspect_adviser_runner_messages(line: str, job_id: Optional[str] = None) -> 
             try:
                 # Import here to avoid circular imports
                 from ..services.job_service import JobService
-                from ..utils.status_constants import validate_job_status
+                from ..services.cluster_service import ClusterService
+                from ..utils.status_constants import validate_job_status, ClusterStatus
 
                 job_service = JobService()
+                cluster_service = ClusterService()
 
                 # Map AdviserRunner status to job status
                 status_mapping = {
@@ -375,6 +377,63 @@ def inspect_adviser_runner_messages(line: str, job_id: Optional[str] = None) -> 
                                 status=db_status,
                                 error=str(status_error),
                                 operation="stream_inspection_status_update")
+
+                # Update cluster status based on job status
+                try:
+                    # Get the job to find its cluster_id
+                    from ..models import Job
+                    job = Job.objects.select_related('cluster').get(id=job_id)
+
+                    if job.cluster_id:
+                        cluster_id = job.cluster_id
+
+                        # Check current cluster status - don't update if DELETED
+                        if job.cluster and job.cluster.status == ClusterStatus.DELETED:
+                            logger.debug("Cluster already DELETED, skipping status update",
+                                        cluster_id=cluster_id,
+                                        job_id=job_id,
+                                        job_status=status,
+                                        operation="stream_inspection_cluster_update")
+                        else:
+                            # Determine cluster status based on job status
+                            if status == 'RUNNING':
+                                # Job is running, cluster should be INUSE
+                                cluster_status = ClusterStatus.INUSE
+                                logger.info("Setting cluster to INUSE based on running job",
+                                           cluster_id=cluster_id,
+                                           job_id=job_id,
+                                           job_status=status,
+                                           operation="stream_inspection_cluster_update")
+                            else:
+                                # Job completed (SUCCESS, FAILURE, or any other status)
+                                # Cluster should be returned to READY for reuse
+                                cluster_status = ClusterStatus.READY
+                                logger.info("Setting cluster to READY based on completed job",
+                                           cluster_id=cluster_id,
+                                           job_id=job_id,
+                                           job_status=status,
+                                           operation="stream_inspection_cluster_update")
+
+                            # Update cluster status
+                            cluster_service.update_cluster_status(logger, cluster_id, cluster_status)
+
+                            logger.info("Cluster status updated from AdviserRunner message",
+                                       cluster_id=cluster_id,
+                                       job_id=job_id,
+                                       cluster_status=cluster_status,
+                                       job_status=status,
+                                       operation="stream_inspection_cluster_update")
+                    else:
+                        logger.debug("Job has no associated cluster, skipping cluster status update",
+                                    job_id=job_id,
+                                    operation="stream_inspection_cluster_update")
+
+                except Exception as cluster_error:
+                    logger.error("Failed to update cluster status from AdviserRunner message",
+                                job_id=job_id,
+                                status=status,
+                                error=str(cluster_error),
+                                operation="stream_inspection_cluster_update")
 
             except Exception as e:
                 logger.error("Error processing AdviserRunner job status",

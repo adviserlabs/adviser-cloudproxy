@@ -63,9 +63,27 @@ class SkyPilotIO(io.TextIOBase):
         self.q.put(None)
 
 # Convert the io.TextIOBase from SkyPilot to a byte generator for django.http.StreamingHttpResponse
-def streaming_content(skypilot_io: SkyPilotIO):
+def streaming_content(skypilot_io: SkyPilotIO, inspect_callback=None):
+    """
+    Stream content from SkyPilotIO to HTTP response.
+
+    Args:
+        skypilot_io: The SkyPilotIO stream to read from
+        inspect_callback: Optional callback function(line) to inspect each line before yielding
+    """
     while True:
         chunk = skypilot_io.read()
         if not chunk:
             break
+
+        # Optionally inspect the line (e.g., for AdviserRunner status messages)
+        if inspect_callback:
+            try:
+                inspect_callback(chunk)
+            except Exception as e:
+                # Don't let inspection errors break the stream
+                from .logger import get_structured_logger
+                logger = get_structured_logger()
+                logger.error("Error in streaming inspection callback", error=str(e))
+
         yield chunk
