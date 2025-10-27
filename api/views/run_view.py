@@ -11,10 +11,7 @@ from rest_framework.views import APIView, Response
 
 from api.models import Cluster, Job, Store
 from api.serializers.adviser_run_serializers import AdviserRunSerializer
-<<<<<<< HEAD
-=======
-from api.services import aws_service, cluster_service
->>>>>>> main
+from api.services import cluster_service
 from api.services.cluster_service import get_envs
 from api.utils import get_org_from_request, get_user_from_request
 from api.utils.constants import WORK_DIR_UPLOADS_DIR
