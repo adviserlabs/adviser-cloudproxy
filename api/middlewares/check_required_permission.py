@@ -8,46 +8,40 @@ def check_required_permission(required_permissions):
         @wraps(view_func)
         def _wrapped_view(request, *args, **kwargs):
             logger = get_structured_logger()
-            logger.debug("Checking permissions for path", extra={
-                "operation": "check_permissions",
-                "middleware": "check_required_permission",
-                "request_path": request.path,
-                "required_permissions": required_permissions
-            })
+            logger.context(operation="check_permissions", middleware="check_required_permission")
+
+            logger.debug("Checking permissions for path",
+                request_path=request.path,
+                required_permissions=required_permissions
+            )
 
             try:
                 # This assumes that authentication middleware has run
                 token_payload = getattr(request.auth, 'payload', None)
 
                 if not token_payload:
-                    logger.warning("No token payload found in request.auth", extra={
-                        "operation": "check_permissions",
-                        "middleware": "check_required_permission",
-                        "error": "no_token_payload",
-                        "request_path": request.path
-                    })
+                    logger.warning("No token payload found in request.auth",
+                        error="no_token_payload",
+                        request_path=request.path
+                    )
                     return JsonResponse(
                         {"message": "Authentication credentials were not provided or invalid."},
                         status=status.HTTP_403_FORBIDDEN
                     )
 
                 permissions = token_payload.get("permissions", [])
-                logger.debug("User permissions retrieved", extra={
-                    "operation": "check_permissions",
-                    "middleware": "check_required_permission",
-                    "user_permissions": permissions,
-                    "required_permissions": required_permissions
-                })
+                logger.debug("User permissions retrieved",
+                    user_permissions=permissions,
+                    required_permissions=required_permissions
+                )
 
                 if not all(perm in permissions for perm in required_permissions):
-                    logger.warning("User lacks required permissions", extra={
-                        "operation": "check_permissions",
-                        "middleware": "check_required_permission",
-                        "user_permissions": permissions,
-                        "required_permissions": required_permissions,
-                        "missing_permissions": [perm for perm in required_permissions if perm not in permissions],
-                        "error": "insufficient_permissions"
-                    })
+                    logger.warning("User lacks required permissions",
+                        user_permissions=permissions,
+                        required_permissions=required_permissions,
+                        missing_permissions=[perm for perm in required_permissions if perm not in permissions],
+                        error="insufficient_permissions"
+                    )
                     return JsonResponse(
                         {"message": "You do not have permission to perform this action."},
                         status=status.HTTP_403_FORBIDDEN
@@ -56,13 +50,11 @@ def check_required_permission(required_permissions):
                 return view_func(request, *args, **kwargs)
 
             except Exception as e:
-                logger.error("Permission check failed", extra={
-                    "operation": "check_permissions",
-                    "middleware": "check_required_permission",
-                    "error": str(e),
-                    "exception_type": e.__class__.__name__,
-                    "request_path": request.path
-                })
+                logger.error("Permission check failed",
+                    error=str(e),
+                    exception_type=e.__class__.__name__,
+                    request_path=request.path
+                )
                 return JsonResponse(
                     {"message": "Internal server error during permission check."},
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR

@@ -80,22 +80,29 @@ class JobService:
             job = Job.objects.get(id=job_id)
             current_status = job.status
 
-            logger.debug("Updating job status", extra={"job_id": job_id, "current_status": current_status, "new_status": db_status, "operation": "status_update"})
+            logger.debug("Updating job status",
+                job_id=job_id,
+                current_status=current_status,
+                new_status=db_status,
+                operation="status_update",
+            )
 
             # Validate status transitions to prevent invalid state changes
             terminal_states = ['SUCCESS', 'FAIL', 'KILLED']
             if current_status in terminal_states and db_status not in terminal_states:
                 logger.warning("Attempted invalid status transition from terminal state",
-                             extra={"job_id": job_id,
-                                   "current_status": current_status,
-                                   "attempted_status": db_status,
-                                   "operation": "status_transition_validation"})
+                    job_id=job_id,
+                    current_status=current_status,
+                    attempted_status=db_status,
+                    operation="status_transition_validation",
+                )
                 # Allow the transition but log it as suspicious
                 logger.warning("Allowing suspicious status transition - this may indicate a race condition",
-                             extra={"job_id": job_id,
-                                   "current_status": current_status,
-                                   "new_status": db_status,
-                                   "operation": "status_transition_allowed"})
+                    job_id=job_id,
+                    current_status=current_status,
+                    new_status=db_status,
+                    operation="status_transition_allowed",
+                )
 
             # Update status using Django ORM
             job.status = db_status
@@ -103,11 +110,19 @@ class JobService:
             # Set completed_at timestamp if job is finishing (SUCCESS, FAIL, or KILLED)
             if db_status in ['SUCCESS', 'FAIL', 'KILLED'] and not job.completed_at:
                 job.completed_at = timezone.now()
-                logger.debug("Setting completed_at timestamp", extra={"job_id": job_id, "operation": "set_completion_timestamp", "status": db_status})
+                logger.debug("Setting completed_at timestamp",
+                    job_id=job_id,
+                    operation="set_completion_timestamp",
+                    status=db_status,
+                )
 
             job.save()
 
-            logger.debug("Job status updated successfully", extra={"job_id": job_id, "new_status": db_status, "operation": "status_update_complete"})
+            logger.debug("Job status updated successfully",
+                job_id=job_id,
+                new_status=db_status,
+                operation="status_update_complete",
+            )
             return True
 
         except Job.DoesNotExist:
@@ -134,7 +149,7 @@ class JobService:
         try:
             # Get the job and update work dir
             job = Job.objects.get(id=job_id)
-            job.work_dir = work_dir
+            job.work_dir = workdir
             job.save()
             return True
 
@@ -267,26 +282,26 @@ class JobService:
                 job.completed_at = timezone.now()
                 job.save()
                 updated_count += 1
-                logger.debug("Killed job due to cluster deletion", extra={
-                    "job_id": job.id,
-                    "cluster_id": cluster_id,
-                    "operation": "cluster_deletion_job_kill"
-                })
+                logger.debug("Killed job due to cluster deletion",
+                    job_id=job.id,
+                    cluster_id=cluster_id,
+                    operation="cluster_deletion_job_kill",
+                )
 
-            logger.info("Jobs killed due to cluster deletion", extra={
-                "cluster_id": cluster_id,
-                "jobs_killed": updated_count,
-                "operation": "cluster_deletion_job_kill_complete"
-            })
+            logger.info("Jobs killed due to cluster deletion",
+                cluster_id=cluster_id,
+                jobs_killed=updated_count,
+                operation="cluster_deletion_job_kill_complete",
+            )
 
             return updated_count
 
         except Exception as e:
-            logger.error("Error killing jobs for cluster", extra={
-                "cluster_id": cluster_id,
-                "error": str(e),
-                "operation": "cluster_deletion_job_kill_error"
-            })
+            logger.error("Error killing jobs for cluster",
+                cluster_id=cluster_id,
+                error=str(e),
+                operation="cluster_deletion_job_kill_error",
+            )
             raise Exception(f"Error killing jobs for cluster: {str(e)}")
 
 job_service = JobService()
