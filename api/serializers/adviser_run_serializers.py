@@ -37,7 +37,7 @@ class AdviserRunSerializer(serializers.Serializer):
         help_text="Working directory path within the cluster"
     )
 
-    mount = serializers.CharField(
+    mount = serializers.CharField( # DEPRECATED
         required=False,
         help_text="Path to mount data"
     )

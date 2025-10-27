@@ -88,14 +88,14 @@ class Job(models.Model):
     work_dir = models.CharField(max_length=191)
     run = models.CharField(max_length=191)
     setup = models.CharField(max_length=191, blank=True, null=True) # DEPRECATED
-    mount = models.CharField(max_length=191, blank=True, null=True)
+    mount = models.CharField(max_length=191, blank=True, null=True) # DEPRECATED
     created_at = models.DateTimeField()
     completed_at = models.DateTimeField(blank=True, null=True)
     cloud = models.CharField(max_length=191)
     azure_storage_account = models.CharField(max_length=191, blank=True, null=True)
     azure_storage_resource_group = models.CharField(max_length=191, blank=True, null=True)
     cluster = models.ForeignKey(Cluster, models.DO_NOTHING)
-    bucket_name = models.CharField(max_length=191, blank=True, null=True)
+    bucket_name = models.CharField(max_length=191, blank=True, null=True) # DEPRECATED
     container_image_uri = models.CharField(max_length=256, blank=True, null=True, help_text='Container image URI (e.g., "docker.io/ubuntu:22.04"). If set, job will run in a container.') # DEPRECATED
 
     class Meta:

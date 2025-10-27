@@ -11,7 +11,10 @@ from rest_framework.views import APIView, Response
 
 from api.models import Cluster, Job, Store
 from api.serializers.adviser_run_serializers import AdviserRunSerializer
+<<<<<<< HEAD
+=======
 from api.services import aws_service, cluster_service
+>>>>>>> main
 from api.services.cluster_service import get_envs
 from api.utils import get_org_from_request, get_user_from_request
 from api.utils.constants import WORK_DIR_UPLOADS_DIR
@@ -44,7 +47,6 @@ class RunView(APIView):
             logger.context(user_id=user.id)
 
             cluster_id = serializer.validated_data.get("cluster_id")
-            mount = serializer.validated_data.get("mount")
             container = serializer.validated_data.get("container")
             registry_username = serializer.validated_data.get("registry_username")
             registry_password = serializer.validated_data.get("registry_password")
@@ -136,40 +138,37 @@ class RunView(APIView):
             if not copy_adviser_runner_binary(workdir):
                 return Response({"error": "Failed to copy adviser_runner binary"}, status=status.HTTP_400_BAD_REQUEST)
 
-            if not mount:
-                mount = "adviser_output"
-                logger.debug(f"Output mount not provided, defaulting to \"{workdir}/{mount}\"")
-            if os.path.exists(f"{workdir}/{mount}"):
-                return Response({"error": f"Mount {mount} already exists in workdir {workdir}"}, status=status.HTTP_400_BAD_REQUEST)
-
-            run = wrap_command_with_adviser_runner(run)
-            if container:
-                run = wrap_run_with_container(logger, workdir, cluster.container_image_uri, run)
-
             job = Job.objects.create(
                 user=user,
                 status=JobStatus.STARTED,
                 work_dir=workdir,
                 run=run,
-                mount=mount,
                 cloud=cluster.cloud,
                 created_at=timezone.now(),
                 cluster_id=cluster.id,
             )
             logger.context(job_id=job.id)
 
-            aws_credentials = aws_service.get_credentials(logger, org)
-            job.bucket_name = f"adviser-{aws_credentials['accessKeyId']}-c{cluster.id}-j{job.id}".lower()
-            job.save()
+            output = "adviser_output"
+            if os.path.exists(f"{workdir}/{output}"):
+                return Response({"error": f"Output directory {output} already exists in workdir"}, status=status.HTTP_400_BAD_REQUEST)
 
-            store_type = sky.StoreType.AZURE if cluster.cloud == 'azure' else sky.StoreType.S3
-            storage = sky.Storage(name=job.bucket_name, persistent=False)
-            storage_mounts = {mount: storage}
+            adviser_output_mount = "/mnt/adviser_output"
+            run = join_commands([f"sudo mkdir -p {adviser_output_mount}/{job.id} && rm -f {output} && ln -s {adviser_output_mount}/{job.id} {output}", run])
 
-            task = sky.Task(setup=setup, run=run, envs=envs, workdir=workdir, num_nodes=cluster.num_nodes, storage_mounts=storage_mounts)
+            run = wrap_command_with_adviser_runner(run)
+            if container:
+                run = wrap_run_with_container(logger, workdir, cluster.container_image_uri, run)
+
+            task = sky.Task(setup=setup, run=run, envs=envs, workdir=workdir, num_nodes=cluster.num_nodes)
             if is_temporary:
-                cloud = sky.Azure() if cluster.cloud == 'azure' else sky.AWS()
-                task = task.set_resources(sky.Resources(cloud, cluster.instance_type, region=cluster.region, image_id=cluster.nodeos_image_id))
+                task = task.set_storage_mounts({adviser_output_mount: sky.Storage(name=cluster.name)})
+                task = task.set_resources(sky.Resources(
+                    cloud=sky.Azure() if cluster.cloud == 'azure' else sky.AWS(),
+                    instance_type=cluster.instance_type,
+                    region=cluster.region,
+                    image_id=cluster.nodeos_image_id,
+                ))
 
             output_stream = SkyPilotIO()
             if is_temporary:
@@ -177,16 +176,18 @@ class RunView(APIView):
             else:
                 _ = output_stream.write(f"⚙︎ Running on cluster: {cluster.name}\n")
 
-            logger.debug("sky launch", setup=setup, run=run, envs=envs.keys(), workdir=workdir, num_nodes=cluster.num_nodes, storage_mounts=storage_mounts, cloud=cluster.cloud, instance_type=cluster.instance_type, region=cluster.region, image_id=cluster.nodeos_image_id, cluster_name=cluster.name, down=is_temporary)
+            if is_temporary:
+                logger.debug("sky launch", setup=setup, run=run, envs=envs.keys(), workdir=workdir, num_nodes=cluster.num_nodes, cloud=cluster.cloud, instance_type=cluster.instance_type, region=cluster.region, image_id=cluster.nodeos_image_id, cluster_name=cluster.name, down=is_temporary)
+            else:
+                logger.debug("sky exec", run=run, envs=envs.keys(), workdir=workdir, cluster_name=cluster.name)
 
             def stream():
                 try:
                     # AWS or Azure credentials must be set for the thread and the task
                     os.environ.update(**envs)
 
-                    add_store_with_retries(storage, store_type, cluster.region)
-
                     if is_temporary:
+                        add_store_with_retries(task.storage_mounts[adviser_output_mount], sky.StoreType.AZURE if cluster.cloud == 'azure' else sky.StoreType.S3, cluster.region)
                         job_id, handle = sky.stream_and_get(sky.launch(task, cluster.name, down=True), output_stream=output_stream)
                         if not (job_id and handle):
                             raise Exception("Failed to launch")

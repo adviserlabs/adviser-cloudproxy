@@ -7,8 +7,6 @@ from django.db import transaction
 from django.http import StreamingHttpResponse
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema, OpenApiResponse
-from api.utils.setup import join_commands
-from api.views.run_view import get_container_setup, get_store_setup
 from private_skypilot import sky
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -24,8 +22,11 @@ from api.utils.constants import WORK_DIR_UPLOADS_DIR
 from api.utils.file_utils import unzip_and_rename
 from api.utils.logger import get_structured_logger
 from api.utils.name_generator import generate_name
+from api.utils.setup import join_commands
 from api.utils.skypilot_io import SkyPilotIO, streaming_content
 from api.utils.status_constants import ClusterStatus
+from api.utils.store_utils import add_store_with_retries
+from api.views.run_view import get_container_setup, get_store_setup
 
 
 class ClusterView(APIView):
@@ -115,8 +116,27 @@ class ClusterView(APIView):
             unzip_and_rename(zip_file_path, cluster.name)
             workdir = f"{WORK_DIR_UPLOADS_DIR}/{cluster.name}_workdir"
 
-            resources = sky.Resources(sky.Azure() if cloud == 'azure' else sky.AWS(), instance_type, region=region, image_id=image_id)
-            task = sky.Task(setup=setup, envs=envs, workdir=workdir, num_nodes=num_nodes, resources=resources)
+            output = "adviser_output"
+            if os.path.exists(f"{workdir}/{output}"):
+                return Response({"error": f"Output directory {output} already exists in workdir"}, status=status.HTTP_400_BAD_REQUEST)
+
+            adviser_output_mount = "/mnt/adviser_output"
+
+            cloud = sky.Azure() if cloud == 'azure' else sky.AWS()
+
+            task = sky.Task(
+                setup=setup,
+                envs=envs,
+                workdir=workdir,
+                num_nodes=num_nodes,
+                storage_mounts={adviser_output_mount: sky.Storage(name=cluster.name)},
+                resources=sky.Resources(
+                    cloud=cloud,
+                    instance_type=instance_type,
+                    region=region,
+                    image_id=image_id,
+                ),
+            )
 
             output_stream = SkyPilotIO()
             _ = output_stream.write(f"⚙︎ Creating cluster: {cluster.name}\n")
@@ -128,6 +148,7 @@ class ClusterView(APIView):
                     # AWS or Azure credentials must be set for the thread and the task
                     os.environ.update(**envs)
 
+                    add_store_with_retries(task.storage_mounts[adviser_output_mount], sky.StoreType.AZURE if cluster.cloud == 'azure' else sky.StoreType.S3, cluster.region)
                     job_id, handle = sky.stream_and_get(sky.launch(task, cluster.name), output_stream=output_stream)
                     if not (job_id and handle):
                         raise Exception("Failed to launch cluster")
