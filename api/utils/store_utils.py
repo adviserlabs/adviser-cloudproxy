@@ -141,7 +141,7 @@ def add_store_with_retries(storage: sky.Storage, storage_type, region):
             if i < max_retry - 1:  # Ensure wait only happens if there are retries left
                 time.sleep(wait_time)
             else:
-                logger.error("Max retries reached for storage add_store", operation="storage_add_store", service="storage", max_retries=max_retry)
+                logger.error("Max retries reached for storage add_store", operation="storage_add_store", service="storage", max_retries=max_retry, error=str(e))
                 raise e  # Re-raise the last exception
 
 def lookup_stores(org_id: str, comma_delimited_names: str) -> str:
