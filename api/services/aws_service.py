@@ -21,7 +21,7 @@ class AWSService:
         try:
             logger.debug("Attempting to assume AWS role", account_id=account_id, role_name=role_name, role_arn=role_arn, operation="assume_role")
             credentials = sts_client.assume_role(RoleArn=role_arn, RoleSessionName="AssumeRoleSession")["Credentials"]
-            logger.debug("Successfully assumed AWS role", account_id=account_id, role_name=role_name, operation="assume_role")
+            logger.debug("Successfully assumed AWS role", account_id=account_id, role_name=role_name, operation="assume_role", expiration=credentials["Expiration"])
 
             return {
                 'accessKeyId': credentials['AccessKeyId'],

@@ -166,7 +166,7 @@ class AdviserRunView(APIView):
                     "AWS_SECRET_ACCESS_KEY": aws_credentials['secretAccessKey'],
                     "AWS_SESSION_TOKEN": aws_credentials['sessionToken'],
                 })
-                logger.info("AWS credentials retrieved", cloud_provider=cloud_provider, expiration=aws_credentials['expiration'])
+                logger.info("AWS credentials retrieved", cloud_provider=cloud_provider)
             except Exception as e:
                 logger.error("Failed to get AWS credentials", error=str(e))
                 return Response({"error": "Failed to get AWS credentials"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
