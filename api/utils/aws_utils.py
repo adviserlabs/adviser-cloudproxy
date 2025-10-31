@@ -1,8 +1,9 @@
+import os
+import secrets
 import boto3
-
 from botocore.exceptions import ClientError
-from api.utils.logger import get_structured_logger
-
+from django.conf import settings
+from ..utils.logger import get_structured_logger
 
 logger = get_structured_logger()
 
@@ -15,8 +16,7 @@ class AWSAccountManager:
         """Initialize AWS clients with appropriate credentials."""
         try:
             # AWS credentials should be configured in environment or via boto3 configuration
-            session = boto3.Session()
-            self.organizations_client = session.client('organizations')
+            self.organizations_client = boto3.client('organizations')
             logger.debug("AWS Organizations client initialized successfully", aws_service="organizations", operation="client_init")
         except Exception as e:
             logger.error("Failed to initialize AWS Organizations client", aws_service="organizations", operation="client_init", error=str(e))

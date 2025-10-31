@@ -127,8 +127,7 @@ def check_activated_account(view_func):
                     # Continue without failing the entire process
 
             # Create organizations client
-            session = boto3.Session()
-            organizations_client = session.client('organizations')
+            organizations_client = boto3.client('organizations')
 
             # Get status of account creation
             try:
@@ -148,7 +147,7 @@ def check_activated_account(view_func):
                     logger.debug("AWS account creation succeeded, assuming role", operation="aws_role_assumption", service="aws", account_id=account_id)
 
                     # Create STS client
-                    sts_client = session.client('sts')
+                    sts_client = boto3.client('sts')
 
                     # Construct role ARN
                     role_arn = f"arn:aws:iam::{account_id}:role/OrganizationAccountAccessRole"
@@ -163,7 +162,7 @@ def check_activated_account(view_func):
                         credentials = assume_role_response['Credentials']
 
                         # Create IAM client with assumed role credentials
-                        iam_client = session.client(
+                        iam_client = boto3.client(
                             'iam',
                             aws_access_key_id=credentials['AccessKeyId'],
                             aws_secret_access_key=credentials['SecretAccessKey'],
