@@ -2,7 +2,7 @@ import boto3
 import os
 
 from api.models import Organization
-from api.utils.logger import StructuredLogger, get_structured_logger
+from api.utils.logger import StructuredLogger
 
 
 class AWSService:
@@ -15,7 +15,8 @@ class AWSService:
 
     def assume_role(self, logger: StructuredLogger, account_id, role_name) -> dict[str, str]:
         """Assume the specified AWS role"""
-        sts_client = boto3.client('sts')
+        session = boto3.Session()
+        sts_client = session.client('sts')
         role_arn = self.get_role_arn(account_id, role_name)
 
         try:
