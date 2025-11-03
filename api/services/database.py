@@ -1,6 +1,4 @@
 import os
-import time
-import random
 from sqlalchemy import create_engine, text
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
@@ -9,12 +7,6 @@ from ..utils.logger import get_structured_logger
 from ..utils.db_utils import retry_with_backoff
 
 logger = get_structured_logger()
-
-# Get the database URL from environment variables
-DATABASE_URL = os.environ.get("DATABASE_URL", None)
-
-if not DATABASE_URL:
-    raise ValueError("DATABASE_URL environment variable not set")
 
 """
 # Log the original database URL (with password masked)
@@ -33,14 +25,13 @@ if ":" in masked_url and "@" in masked_url:
 logger.debug("Original DATABASE_URL masked for logging", operation="database_init", database_url=masked_url)
 """
 
-# Convert MySQL URL to SQLAlchemy format if needed
-if DATABASE_URL.startswith("mysql://"):
-    # Replace mysql:// with mysql+pymysql:// for SQLAlchemy
-    original_url = DATABASE_URL
-    DATABASE_URL = DATABASE_URL.replace("mysql://", "mysql+pymysql://", 1)
-    logger.warning("Rewriting DATABASE_URL to add mysql+pymysql driver", operation="database_init", driver="mysql+pymysql")
+DB_USERNAME = os.environ.get("DB_USERNAME")
+DB_PASSWORD = os.environ.get("DB_PASSWORD")
+DB_HOST = os.environ.get("DB_HOST")
+DB_PORT = os.environ.get("DB_PORT")
+DB_NAME = os.environ.get("DB_NAME")
 
-engine = create_engine(DATABASE_URL)
+engine = create_engine(f"postgresql://{DB_USERNAME}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}")
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 Base = declarative_base()

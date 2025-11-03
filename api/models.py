@@ -24,15 +24,6 @@ class PrismaMigrations(models.Model):
         db_table = '_prisma_migrations'
 
 
-class Account(models.Model):
-    name = models.CharField(max_length=256, blank=True, null=True)
-    org = models.ForeignKey('Organization', models.DO_NOTHING)
-
-    class Meta:
-        managed = True
-        db_table = 'account'
-
-
 class Cluster(models.Model):
     name = models.CharField(max_length=256)
     cloud = models.CharField(max_length=191)
@@ -54,7 +45,7 @@ class Cluster(models.Model):
 
     class Meta:
         managed = True
-        db_table = 'cluster'
+        db_table = 'adviser_cluster'
 
     # Only use a cluster to run a job if it is a superset of the required cluster
     def issuperset(self, required: Self) -> tuple[bool, str]:
@@ -100,7 +91,7 @@ class Job(models.Model):
 
     class Meta:
         managed = True
-        db_table = 'job'
+        db_table = 'adviser_job'
 
 
 class Organization(models.Model):
@@ -121,7 +112,7 @@ class Organization(models.Model):
 
     class Meta:
         managed = True
-        db_table = 'organization'
+        db_table = 'adviser_org'
 
 
 class User(models.Model):
@@ -135,7 +126,7 @@ class User(models.Model):
 
     class Meta:
         managed = True
-        db_table = 'user'
+        db_table = 'adviser_user'
 
 
 class Store(models.Model):
@@ -149,5 +140,5 @@ class Store(models.Model):
 
     class Meta:
         managed = True
-        db_table = 'store'
+        db_table = 'adviser_store'
         unique_together = ['name', 'org_id']
