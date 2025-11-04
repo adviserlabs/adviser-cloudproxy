@@ -159,7 +159,8 @@ class RunView(APIView):
 
             task = sky.Task(setup=setup, run=run, envs=envs, workdir=workdir, num_nodes=cluster.num_nodes)
             if is_temporary:
-                task = task.set_storage_mounts({adviser_output_mount: sky.Storage(name=cluster.name)})
+                store_type = sky.StoreType.AZURE if cluster.cloud == 'azure' else sky.StoreType.S3
+                task = task.set_storage_mounts({adviser_output_mount: sky.Storage(name=cluster.name, stores=[store_type])})
                 task = task.set_resources(sky.Resources(
                     cloud=sky.Azure() if cluster.cloud == 'azure' else sky.AWS(),
                     instance_type=cluster.instance_type,
@@ -183,15 +184,10 @@ class RunView(APIView):
                     # AWS or Azure credentials must be set for the thread and the task
                     os.environ.update(**envs)
 
-                    if is_temporary:
-                        add_store_with_retries(task.storage_mounts[adviser_output_mount], sky.StoreType.AZURE if cluster.cloud == 'azure' else sky.StoreType.S3, cluster.region)
-                        job_id, handle = sky.stream_and_get(sky.launch(task, cluster.name, down=True), output_stream=output_stream)
-                        if not (job_id and handle):
-                            raise Exception("Failed to launch")
-                    else:
-                        job_id, handle = sky.stream_and_get(sky.exec(task, cluster.name), output_stream=output_stream)
-                        if not (job_id and handle):
-                            raise Exception("Failed to execute")
+                    requestId = sky.launch(task, cluster.name, down=True) if is_temporary else sky.exec(task, cluster.name)
+                    job_id, handle = sky.stream_and_get(requestId, output_stream=output_stream)
+                    if not (job_id and handle):
+                        raise Exception("Failed to execute")
 
                     _ = sky.tail_logs(handle.get_cluster_name(), job_id, True, output_stream=output_stream)
 
