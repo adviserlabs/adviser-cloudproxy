@@ -184,8 +184,8 @@ class RunView(APIView):
                     # AWS or Azure credentials must be set for the thread and the task
                     os.environ.update(**envs)
 
-                    requestId = sky.launch(task, cluster.name, down=True) if is_temporary else sky.exec(task, cluster.name)
-                    job_id, handle = sky.stream_and_get(requestId, output_stream=output_stream)
+                    request_id = sky.launch(task, cluster.name, down=True) if is_temporary else sky.exec(task, cluster.name)
+                    job_id, handle = sky.stream_and_get(request_id, output_stream=output_stream)
                     if not (job_id and handle):
                         raise Exception("Failed to execute")
 
