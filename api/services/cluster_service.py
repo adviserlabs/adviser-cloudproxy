@@ -432,20 +432,18 @@ cluster_service = ClusterService()
 def get_envs(logger: StructuredLogger, org, cloud: str, container_image_uri: str | None = None, registry_username: str | None = None, registry_password: str | None = None) -> dict[str, str]:
     envs: dict[str, str] = {}
 
+    if cloud == "aws":
+        envs["AWS_PROFILE"] = org.aws_account_id
+
     if cloud == "azure":
         credentials = azure_service.get_credentials(logger, org)
         envs["AZURE_CLIENT_ID"] = credentials["azureClientId"]
         envs["AZURE_CLIENT_SECRET"] = credentials["azureClientSecret"]
         envs["AZURE_TENANT_ID"] = credentials["azureTenantId"]
         envs["AZURE_SUBSCRIPTION_ID"] = credentials["azureSubscriptionId"]
-        # This allows the API server to access clusters created with different Azure service principals
-        envs["SKYPILOT_SKIP_CLOUD_IDENTITY_CHECK"] = "1"
 
-    if cloud == "aws":
-        credentials = aws_service.get_credentials(logger, org)
-        envs["AWS_ACCESS_KEY_ID"] = credentials["accessKeyId"]
-        envs["AWS_SECRET_ACCESS_KEY"] = credentials["secretAccessKey"]
-        envs["AWS_SESSION_TOKEN"] = credentials["sessionToken"]
+    # Needed for AWS and Azure
+    envs["SKYPILOT_SKIP_CLOUD_IDENTITY_CHECK"] = "1"
 
     if container_image_uri and registry_username and registry_password:
         envs["SKYPILOT_DOCKER_SERVER"] = get_registry_server(container_image_uri)
