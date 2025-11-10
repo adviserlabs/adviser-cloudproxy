@@ -75,7 +75,7 @@ class ClusterService:
         except Exception as e:
             raise Exception(f"Error creating cluster: {str(e)}")
 
-    def update_cluster_status(self, logger: StructuredLogger, cluster_id: int, status: str):
+    def update_cluster_status(self, cluster_id: int, status: str):
         """Update cluster status in the database avoid errant undoing of DELETED status"""
         # Validate the current status first
         try:
@@ -92,13 +92,6 @@ class ClusterService:
                     current_cluster = Cluster.objects.select_for_update().get(id=cluster_id)
                 except Cluster.DoesNotExist:
                     raise Exception(f"Cluster not found with ID: {cluster_id}")
-
-                # Prevent overwriting DELETED status unless explicitly setting to DELETED
-                if current_cluster.status == "DELETED" and validated_status != "DELETED":
-                    logger.warning("Attempted to update status of DELETED cluster",
-                                 current_status="DELETED",
-                                 attempted_status=validated_status,
-                                 operation="cluster_status_update_blocked")
 
                 # Perform the status update
                 if validated_status == "DELETED":

@@ -166,7 +166,7 @@ class ClusterCreateView(APIView):
 
             # Update the cluster status in the local database
             try:
-                cluster_service.update_cluster_status(logger, cluster_id, new_status)
+                cluster_service.update_cluster_status(cluster_id, new_status)
                 logger.info("Cluster status updated", cluster_id=cluster_id, new_status=new_status)
             except Exception as e:
                 logger.error("Failed to update cluster status", cluster_id=cluster_id, new_status=new_status, error=str(e))

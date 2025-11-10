@@ -48,7 +48,7 @@ class ClusterStatusView(APIView):
             status_value = serializer.validated_data.get('status')
 
             # Update cluster status
-            cluster_service.update_cluster_status(logger, cluster_id, status_value)
+            cluster_service.update_cluster_status(cluster_id, status_value)
 
             # Serialize and return response
             response_data = {"message": "Cluster status updated"}

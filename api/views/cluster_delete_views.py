@@ -96,7 +96,7 @@ class ClusterDeleteView(APIView):
             try:
                 with transaction.atomic():
                     # First, update the cluster status to 'DELETED' to prevent race conditions
-                    cluster_service.update_cluster_status(logger, cluster_id, "DELETED")
+                    cluster_service.update_cluster_status(cluster_id, "DELETED")
                     logger.info("Cluster status updated to DELETED")
 
                     # Then kill all jobs associated with this cluster
@@ -108,7 +108,7 @@ class ClusterDeleteView(APIView):
                 # Even if cleanup fails, the actual cluster is already deleted by SkyPilot
                 # Try to at least mark the cluster as deleted
                 try:
-                    cluster_service.update_cluster_status(logger, cluster_id, "DELETED")
+                    cluster_service.update_cluster_status(cluster_id, "DELETED")
                     logger.info("Fallback: Cluster status updated to DELETED after cleanup failure")
                 except Exception as e:
                     logger.error("Critical: Failed to mark cluster as DELETED even in fallback", error=str(e))

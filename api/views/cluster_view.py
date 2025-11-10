@@ -25,7 +25,6 @@ from api.utils.name_generator import generate_name
 from api.utils.setup import join_commands
 from api.utils.skypilot_io import SkyPilotIO, streaming_content
 from api.utils.status_constants import ClusterStatus
-from api.utils.store_utils import add_store_with_retries
 from api.views.run_view import get_container_setup, get_store_setup
 
 
@@ -121,17 +120,16 @@ class ClusterView(APIView):
                 return Response({"error": f"Output directory {output} already exists in workdir"}, status=status.HTTP_400_BAD_REQUEST)
 
             adviser_output_mount = "/mnt/adviser_output"
-
-            cloud = sky.Azure() if cloud == 'azure' else sky.AWS()
+            store_type = sky.StoreType.AZURE if cluster.cloud == 'azure' else sky.StoreType.S3
 
             task = sky.Task(
                 setup=setup,
                 envs=envs,
                 workdir=workdir,
                 num_nodes=num_nodes,
-                storage_mounts={adviser_output_mount: sky.Storage(name=cluster.name)},
+                storage_mounts={adviser_output_mount: sky.Storage(name=cluster.name, stores=[store_type])},
                 resources=sky.Resources(
-                    cloud=cloud,
+                    cloud=sky.Azure() if cloud == 'azure' else sky.AWS(),
                     instance_type=instance_type,
                     region=region,
                     image_id=image_id,
@@ -140,48 +138,9 @@ class ClusterView(APIView):
 
             output_stream = SkyPilotIO()
             _ = output_stream.write(f"⚙︎ Creating cluster: {cluster.name}\n")
-
             logger.debug("sky launch", setup=setup, envs=envs.keys(), workdir=workdir, num_nodes=num_nodes, cloud=cloud, instance_type=instance_type, region=region, image_id=image_id, cluster_name=cluster.name)
 
-            def stream():
-                try:
-                    # AWS or Azure credentials must be set for the thread and the task
-                    os.environ.update(**envs)
-
-                    add_store_with_retries(task.storage_mounts[adviser_output_mount], sky.StoreType.AZURE if cluster.cloud == 'azure' else sky.StoreType.S3, cluster.region)
-                    job_id, handle = sky.stream_and_get(sky.launch(task, cluster.name), output_stream=output_stream)
-                    if not (job_id and handle):
-                        raise Exception("Failed to launch cluster")
-
-                    _ = sky.tail_logs(handle.get_cluster_name(), job_id, True, output_stream=output_stream)
-
-                    # Wait for a terminal state
-                    status = ClusterStatus.PENDING
-
-                    while status == ClusterStatus.PENDING:
-                        sky_status = sky.get(sky.job_status(handle.get_cluster_name(), [job_id]))[job_id]
-
-                        symbol = "⚙︎"
-                        if sky_status == sky.JobStatus.SUCCEEDED:
-                            symbol = "✓"
-                            status = ClusterStatus.READY
-                        elif sky_status == sky.JobStatus.FAILED_SETUP:
-                            symbol = "!"
-                            status = ClusterStatus.DELETED
-                        elif sky_status in [sky.JobStatus.FAILED, sky.JobStatus.CANCELLED]:
-                            symbol = "!"
-                            status = ClusterStatus.DELETED
-
-                        _ = output_stream.write(f"{symbol} Adviser cluster status: {status}\n")
-                except Exception as e:
-                    _ = output_stream.write(f"Error while streaming output: {e}")
-                    status = ClusterStatus.DELETED
-                finally:
-                    output_stream.close()
-
-                cluster_service.update_cluster_status(logger, cluster.id, status)
-
-            threading.Thread(target=stream, daemon=True).start()
+            threading.Thread(target=stream, args=(envs, task, cluster, output_stream)).start()
 
             return StreamingHttpResponse(streaming_content(output_stream), content_type='text/plain')
         except Exception as e:
@@ -223,14 +182,14 @@ class ClusterView(APIView):
             try:
                 with transaction.atomic():
                     # First, update the cluster status to 'DELETED' to prevent race conditions
-                    cluster_service.update_cluster_status(logger, id, ClusterStatus.DELETED)
+                    cluster_service.update_cluster_status(id, ClusterStatus.DELETED)
                     logger.debug("Cluster status updated to DELETED")
 
                     # Then kill all jobs associated with this cluster
                     killed_jobs_count = job_service.kill_jobs_for_cluster(logger, id)
                     logger.debug("Jobs killed for deleted cluster", killed_jobs_count=killed_jobs_count)
             except Exception as e:
-                cluster_service.update_cluster_status(logger, id, ClusterStatus.DELETED)
+                cluster_service.update_cluster_status(id, ClusterStatus.DELETED)
                 logger.debug("Fallback: Cluster status updated to DELETED after cleanup error", error=e)
         except Exception as e:
             logger.error("Internal Server Error", error=e)
@@ -248,3 +207,40 @@ class ClusterView(APIView):
             logger.error("Failed to delete SkyPilot cluster", error=e)
 
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+def stream(envs: dict[str, str], task: sky.Task, cluster: Cluster, output_stream: SkyPilotIO):
+    try:
+        # AWS or Azure credentials must be set for the thread and the task
+        os.environ.update(**envs)
+
+        job_id, handle = sky.stream_and_get(sky.launch(task, cluster.name), output_stream=output_stream)
+        if not (job_id and handle):
+            raise Exception("Failed to launch cluster")
+
+        _ = sky.tail_logs(handle.get_cluster_name(), job_id, True, output_stream=output_stream)
+
+        # Wait for a terminal state
+        status = ClusterStatus.PENDING
+
+        while status == ClusterStatus.PENDING:
+            sky_status = sky.get(sky.job_status(handle.get_cluster_name(), [job_id]))[job_id]
+
+            symbol = "⚙︎"
+            if sky_status == sky.JobStatus.SUCCEEDED:
+                symbol = "✓"
+                status = ClusterStatus.READY
+            elif sky_status == sky.JobStatus.FAILED_SETUP:
+                symbol = "!"
+                status = ClusterStatus.DELETED
+            elif sky_status in [sky.JobStatus.FAILED, sky.JobStatus.CANCELLED]:
+                symbol = "!"
+                status = ClusterStatus.DELETED
+
+            _ = output_stream.write(f"{symbol} Adviser cluster status: {status}\n")
+    except Exception as e:
+        _ = output_stream.write(f"Error while streaming output: {e}")
+        status = ClusterStatus.DELETED
+    finally:
+        output_stream.close()
+
+    cluster_service.update_cluster_status(cluster.id, status)

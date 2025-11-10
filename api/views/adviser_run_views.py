@@ -265,7 +265,7 @@ class AdviserRunView(APIView):
                                     return  # Exit early on error
 
                             try:
-                                cluster_service.update_cluster_status(logger, cluster_id, cluster_status)
+                                cluster_service.update_cluster_status(cluster_id, cluster_status)
                                 logger.info("Cluster status updated after job completion", cluster_id=cluster_id, cluster_status=cluster_status)
                             except Exception as e:
                                 logger.error("Failed to update cluster status after job completion", cluster_id=cluster_id, cluster_status=cluster_status, error=str(e))
@@ -427,7 +427,7 @@ class AdviserRunView(APIView):
                 logger.error("Failed to create job", cluster_id=cluster_id, error=str(e))
                 # Mark cluster as DELETED
                 try:
-                    cluster_service.update_cluster_status(logger, cluster_id, "DELETED")
+                    cluster_service.update_cluster_status(cluster_id, "DELETED")
                 except Exception as e:
                     logger.error("Failed to update cluster status to DELETED", cluster_id=cluster_id, error=str(e))
                 return Response({"message": "Failed to create job", "status": "error"}, status=status.HTTP_400_BAD_REQUEST)
@@ -546,7 +546,7 @@ class AdviserRunView(APIView):
                 logger.error("Failed to create streaming response", error=str(e))
                 # Reset cluster status since streaming response failed
                 try:
-                    cluster_service.update_cluster_status(logger, cluster_info['id'], "DELETED")
+                    cluster_service.update_cluster_status(cluster_info['id'], "DELETED")
                     logger.info("Reset cluster status to DELETED due to streaming response failure", cluster_id=cluster_info['id'])
                 except Exception as reset_error:
                     logger.error("Failed to reset cluster status after streaming failure", error=str(reset_error))
@@ -562,7 +562,7 @@ class AdviserRunView(APIView):
 
             # If cluster is READY (manually specified cluster), mark it as INUSE
             if cluster_info['status'] == "READY":
-                cluster_service.update_cluster_status(logger, job_run_info['cluster_id'], "INUSE")
+                cluster_service.update_cluster_status(job_run_info['cluster_id'], "INUSE")
                 logger.info("Cluster status updated to INUSE for manually specified cluster", cluster_id=job_run_info['cluster_id'])
             else:
                 logger.info("Using atomically allocated cluster already in INUSE", cluster_id=job_run_info['cluster_id'])
@@ -595,7 +595,7 @@ class AdviserRunView(APIView):
             try:
                 current_cluster_info = cluster_service.get_cluster_by_id(job_run_info['cluster_id'])
                 if current_cluster_info['status'] == "INUSE":
-                    cluster_service.update_cluster_status(logger, job_run_info['cluster_id'], "READY")
+                    cluster_service.update_cluster_status(job_run_info['cluster_id'], "READY")
                     logger.info("Reset atomically allocated cluster status back to READY due to job creation failure", cluster_id=job_run_info['cluster_id'])
                 else:
                     logger.warning("Cluster not in INUSE state, skipping status reset", cluster_id=job_run_info['cluster_id'], cluster_status=current_cluster_info['status'])
@@ -704,7 +704,7 @@ class AdviserRunView(APIView):
             try:
                 current_cluster_info = cluster_service.get_cluster_by_id(cluster_info["id"])
                 if current_cluster_info['status'] == "INUSE":
-                    cluster_service.update_cluster_status(logger, cluster_info["id"], "READY")
+                    cluster_service.update_cluster_status(cluster_info["id"], "READY")
                     logger.info("Reset cluster status to READY due to streaming response failure", cluster_id=cluster_info['id'])
                 else:
                     logger.warning("Cluster not in INUSE state during streaming failure cleanup", cluster_id=cluster_info['id'], cluster_status=current_cluster_info['status'])

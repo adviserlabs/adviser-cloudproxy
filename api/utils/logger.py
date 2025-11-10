@@ -415,7 +415,7 @@ def inspect_adviser_runner_messages(line: str, job_id: Optional[str] = None) -> 
                                            operation="stream_inspection_cluster_update")
 
                             # Update cluster status
-                            cluster_service.update_cluster_status(logger, cluster_id, cluster_status)
+                            cluster_service.update_cluster_status(cluster_id, cluster_status)
 
                             logger.info("Cluster status updated from AdviserRunner message",
                                        cluster_id=cluster_id,

@@ -2,7 +2,7 @@ import boto3
 import os
 
 from api.models import Organization
-from api.utils.logger import StructuredLogger, get_structured_logger
+from api.utils.logger import StructuredLogger
 
 
 class AWSService:
