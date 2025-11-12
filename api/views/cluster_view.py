@@ -175,8 +175,8 @@ class ClusterView(APIView):
                 logger.debug(f"Found cluster {cluster.id}")
                 if cluster.status == ClusterStatus.DELETED:
                     return Response({"error": f"Cluster {cluster.id} is already deleted"}, status=status.HTTP_400_BAD_REQUEST)
-            except Cluster.DoesNotExist as e:
-                logger.error(f"Cluster {id} not found", error=e)
+            except Cluster.DoesNotExist:
+                logger.debug(f"Cluster {id} not found")
                 return Response(status=status.HTTP_404_NOT_FOUND)
 
             try:
