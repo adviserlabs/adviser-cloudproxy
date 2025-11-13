@@ -1,4 +1,4 @@
 [submodule "private_skypilot"]
 	path = private_skypilot
 	url = git@github.com:adviserlabs/private_skypilot.git
-	branch = releases/0.10.3
+	branch = release/v0.10.5

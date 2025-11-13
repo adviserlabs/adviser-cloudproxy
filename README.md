@@ -21,8 +21,8 @@ the directory where you check out the code.
 git clone --recurse-submodules git@github.com:adviserlabs/adviser-cloudproxy.git
 cd adviser-cloudproxy
 
-# this gets us on a special Adviser-specific 0.10.3 branch with fixes
-git submodule set-branch -b releases/0.10.3 private_skypilot
+# this gets us on a special Adviser-specific branch with fixes
+git submodule set-branch -b <release-branch> private_skypilot
 git submodule sync
 git submodule update --init --remote private_skypilot
 
