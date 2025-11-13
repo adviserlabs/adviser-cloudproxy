@@ -1,12 +1,9 @@
 from .utils.check_activated_account import check_activated_account
 from .views.access_key_view import AccessKeyView
-from .views.adviser_run_views import AdviserRunView
 from .views.auth_view import AuthCheckView, LoginView, RefreshTokenView, RevokeRefreshTokenView
 from .views.azure_credential_view import AzureCredentialView
 from .views.cli_check_view import CliCheckView
 from .views.cluster_allocate_view import ClusterAllocateView
-from .views.cluster_create_views import ClusterCreateView
-from .views.cluster_delete_views import ClusterDeleteView
 from .views.cluster_status_view import ClusterStatusView
 from .views.cluster_view import ClusterView
 from .views.health_view import HealthCheckView, AuthDebugView
@@ -26,9 +23,6 @@ from django.urls import path
 
 urlpatterns = [
     # Original endpoints
-    path('v1/cluster/create/', ClusterCreateView.as_view()), # DEPRECATED
-    path('v1/cluster/delete/<str:cluster_id>/', ClusterDeleteView.as_view()), # DEPRECATED
-    path('v1/job/run/', AdviserRunView.as_view()), # DEPRECATED
     path('health/', HealthCheckView.as_view()),
     path('auth/', AuthCheckView.as_view()),
     path('auth-debug/', AuthDebugView.as_view()),
