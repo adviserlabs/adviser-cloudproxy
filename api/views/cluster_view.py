@@ -1,8 +1,6 @@
 import os
 import threading
 
-from django.core.files.base import ContentFile
-from django.core.files.storage import default_storage
 from django.db import transaction
 from django.http import StreamingHttpResponse
 from django.utils import timezone
@@ -110,9 +108,7 @@ class ClusterView(APIView):
             envs = get_envs(logger, org, cloud)
 
             zip_file = request.FILES['zip_file']
-            zip_file_path = f"{WORKDIR_UPLOADS_DIR}/{cluster.name}_workdir_{zip_file.name}"
-            default_storage.save(zip_file_path, ContentFile(zip_file.read()))
-            unzip_and_rename(zip_file_path, cluster.name)
+            unzip_and_rename(zip_file.read(), cluster.name)
             workdir = f"{WORKDIR_UPLOADS_DIR}/{cluster.name}_workdir"
 
             output = "adviser_output"

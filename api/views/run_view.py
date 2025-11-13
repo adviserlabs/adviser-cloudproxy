@@ -1,8 +1,6 @@
 import os
 import threading
 
-from django.core.files.base import ContentFile
-from django.core.files.storage import default_storage
 from django.http import StreamingHttpResponse
 from django.utils import timezone
 from rest_framework import status
@@ -126,9 +124,7 @@ class RunView(APIView):
             envs: dict[str, str] = get_envs(logger, org, cluster.cloud, cluster.container_image_uri, registry_username, registry_password)
 
             zip_file = request.FILES['zip_file']
-            zip_file_path = f"{WORKDIR_UPLOADS_DIR}/{cluster.name}_workdir_{zip_file.name}"
-            default_storage.save(zip_file_path, ContentFile(zip_file.read()))
-            unzip_and_rename(zip_file_path, cluster.name)
+            unzip_and_rename(zip_file.read(), cluster.name)
             workdir = f"{WORKDIR_UPLOADS_DIR}/{cluster.name}_workdir"
 
             if not copy_adviser_runner_binary(workdir):
