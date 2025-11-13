@@ -6,7 +6,7 @@ from api.models import User
 from api.serializers import AdviserRunSerializer
 from api.services import aws_service, azure_service, cluster_service, job_service
 from api.utils import get_user_id_from_request
-from api.utils.constants import WORK_DIR_UPLOADS_DIR
+from api.utils.constants import WORKDIR_UPLOADS_DIR
 from api.utils.file_utils import unzip_and_rename, copy_adviser_runner_binary, wrap_command_with_adviser_runner
 from api.utils.logger import get_structured_logger, filter_subprocess_output_regex, inspect_adviser_runner_messages
 from api.utils.store_utils import lookup_stores
@@ -434,7 +434,7 @@ class AdviserRunView(APIView):
 
             # Save the uploaded zip file
             zip_file = request.FILES['zip_file']
-            zip_file_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster_name}_job_{job_id}_workdir_{zip_file.name}"
+            zip_file_path = f"{WORKDIR_UPLOADS_DIR}/{cluster_name}_job_{job_id}_workdir_{zip_file.name}"
             default_storage.save(zip_file_path, ContentFile(zip_file.read()))
 
             # Unzip the file and rename the unzipped folder to {cluster_name}_job_{job_id}_workdir
@@ -442,7 +442,7 @@ class AdviserRunView(APIView):
             unzip_and_rename(zip_file_path, folder_name)
 
             # Get the path to the unzipped folder
-            unzipped_folder_path = f"{WORK_DIR_UPLOADS_DIR}/{folder_name}_workdir"
+            unzipped_folder_path = f"{WORKDIR_UPLOADS_DIR}/{folder_name}_workdir"
             job_run_info['work_dir'] = unzipped_folder_path
 
             # Copy adviser_runner binary to workdir if available
@@ -605,7 +605,7 @@ class AdviserRunView(APIView):
 
         # Save the uploaded zip file
         zip_file = request.FILES['zip_file']
-        zip_file_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster_info['name']}_job_{job_id}_workdir_{zip_file.name}"
+        zip_file_path = f"{WORKDIR_UPLOADS_DIR}/{cluster_info['name']}_job_{job_id}_workdir_{zip_file.name}"
         default_storage.save(zip_file_path, ContentFile(zip_file.read()))
 
         # Unzip the file and rename the unzipped folder to {cluster_name}_job_{job_id}_workdir
@@ -613,7 +613,7 @@ class AdviserRunView(APIView):
         unzip_and_rename(zip_file_path, folder_name)
 
         # Get the path to the unzipped folder
-        unzipped_folder_path = f"{WORK_DIR_UPLOADS_DIR}/{folder_name}_workdir"
+        unzipped_folder_path = f"{WORKDIR_UPLOADS_DIR}/{folder_name}_workdir"
         job_run_info['work_dir'] = unzipped_folder_path
 
         # Copy adviser_runner binary to workdir if available

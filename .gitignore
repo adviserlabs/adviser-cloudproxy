@@ -46,6 +46,6 @@ ENV/
 Thumbs.db
 
 # Project
-work_dir_uploads/
+workdir_uploads/
 .claude/
 .aws/

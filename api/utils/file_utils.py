@@ -2,7 +2,7 @@ import os
 import zipfile
 import shutil
 import platform
-from ..utils.constants import WORK_DIR_UPLOADS_DIR
+from api.utils.constants import WORKDIR_UPLOADS_DIR
 
 def unzip_and_rename(zip_file_path: str, cluster_name: str) -> str:
     """
@@ -15,7 +15,7 @@ def unzip_and_rename(zip_file_path: str, cluster_name: str) -> str:
     Returns:
         str: Path to the unzipped directory
     """
-    target_dir = os.path.join(WORK_DIR_UPLOADS_DIR, f"{cluster_name}_workdir")
+    target_dir = os.path.join(WORKDIR_UPLOADS_DIR, f"{cluster_name}_workdir")
 
     # Clean up existing target directory if it exists
     if os.path.exists(target_dir):

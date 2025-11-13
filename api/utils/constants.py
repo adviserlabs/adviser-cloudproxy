@@ -2,7 +2,7 @@
 CLOUD_PROVIDERS = ["aws", "azure"]
 
 # Uploads
-WORK_DIR_UPLOADS_DIR = "work_dir_uploads"
+WORKDIR_UPLOADS_DIR = "workdir_uploads"
 
 # AWS Constants
 AWS_REGIONS = [

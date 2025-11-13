@@ -31,7 +31,7 @@ class ClusterCreateSerializer(serializers.Serializer):
     )
 
     setup = serializers.CharField(
-        required=True,
+        required=False,
         help_text="Commands to run for cluster setup (e.g., pip install -r requirements.txt)"
     )
 
@@ -116,10 +116,10 @@ class ClusterCreateSerializer(serializers.Serializer):
         return value
 
     def validate(self, attrs):
-        if (attrs["cloud"] == "aws"):
+        if attrs["cloud"] == "aws":
             if (attrs["region"] not in AWS_REGIONS):
                 raise serializers.ValidationError(f"Invalid AWS region: {attrs['region']}. Valid regions are: {', '.join(AWS_REGIONS)}")
-        elif (attrs["cloud"] == "azure"):
-            if (attrs["region"] not in AZURE_REGIONS):
+        elif attrs["cloud"] == "azure":
+            if attrs["region"] not in AZURE_REGIONS:
                 raise serializers.ValidationError(f"Invalid Azure region: {attrs['region']}. Valid regions are: {', '.join(AZURE_REGIONS)}")
         return attrs

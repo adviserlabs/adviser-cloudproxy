@@ -14,7 +14,7 @@ from api.serializers.adviser_run_serializers import AdviserRunSerializer
 from api.services import cluster_service
 from api.services.cluster_service import get_envs
 from api.utils import get_org_from_request, get_user_from_request
-from api.utils.constants import WORK_DIR_UPLOADS_DIR
+from api.utils.constants import WORKDIR_UPLOADS_DIR
 from api.utils.file_utils import copy_adviser_runner_binary, unzip_and_rename, wrap_command_with_adviser_runner
 from api.utils.logger import StructuredLogger, get_structured_logger, inspect_adviser_runner_messages
 from api.utils.name_generator import generate_name
@@ -126,10 +126,10 @@ class RunView(APIView):
             envs: dict[str, str] = get_envs(logger, org, cluster.cloud, cluster.container_image_uri, registry_username, registry_password)
 
             zip_file = request.FILES['zip_file']
-            zip_file_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster.name}_workdir_{zip_file.name}"
+            zip_file_path = f"{WORKDIR_UPLOADS_DIR}/{cluster.name}_workdir_{zip_file.name}"
             default_storage.save(zip_file_path, ContentFile(zip_file.read()))
             unzip_and_rename(zip_file_path, cluster.name)
-            workdir = f"{WORK_DIR_UPLOADS_DIR}/{cluster.name}_workdir"
+            workdir = f"{WORKDIR_UPLOADS_DIR}/{cluster.name}_workdir"
 
             if not copy_adviser_runner_binary(workdir):
                 return Response({"error": "Failed to copy adviser_runner binary"}, status=status.HTTP_400_BAD_REQUEST)

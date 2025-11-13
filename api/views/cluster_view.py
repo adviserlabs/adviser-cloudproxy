@@ -18,7 +18,7 @@ from api.serializers.cluster_create_serializers import ClusterCreateSerializer
 from api.services import job_service
 from api.services.cluster_service import cluster_service, get_envs
 from api.utils import get_org_from_request, get_user_from_request
-from api.utils.constants import WORK_DIR_UPLOADS_DIR
+from api.utils.constants import WORKDIR_UPLOADS_DIR
 from api.utils.file_utils import unzip_and_rename
 from api.utils.logger import get_structured_logger
 from api.utils.name_generator import generate_name
@@ -110,10 +110,10 @@ class ClusterView(APIView):
             envs = get_envs(logger, org, cloud)
 
             zip_file = request.FILES['zip_file']
-            zip_file_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster.name}_workdir_{zip_file.name}"
+            zip_file_path = f"{WORKDIR_UPLOADS_DIR}/{cluster.name}_workdir_{zip_file.name}"
             default_storage.save(zip_file_path, ContentFile(zip_file.read()))
             unzip_and_rename(zip_file_path, cluster.name)
-            workdir = f"{WORK_DIR_UPLOADS_DIR}/{cluster.name}_workdir"
+            workdir = f"{WORKDIR_UPLOADS_DIR}/{cluster.name}_workdir"
 
             output = "adviser_output"
             if os.path.exists(f"{workdir}/{output}"):
@@ -195,7 +195,7 @@ class ClusterView(APIView):
             logger.error("Internal Server Error", error=e)
             return Response(status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-        # Make a best effort to delete the SkyPilot cluster, but always return 200 no matter the outcome
+        # Make a best effort to delete the SkyPilot cluster, but always return 204 no matter the outcome
         try:
             envs = get_envs(logger, org, cluster.cloud)
             os.environ.update(**envs)

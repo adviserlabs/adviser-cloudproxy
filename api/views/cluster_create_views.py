@@ -12,7 +12,7 @@ from ..utils.logger import get_structured_logger, filter_subprocess_output_regex
 from ..utils.file_utils import unzip_and_rename
 from django.core.files.storage import default_storage
 from django.core.files.base import ContentFile
-from ..utils.constants import WORK_DIR_UPLOADS_DIR
+from ..utils.constants import WORKDIR_UPLOADS_DIR
 from threading import Thread
 from ..services import aws_service, azure_service, cluster_service
 from ..utils import get_user_id_from_request
@@ -145,14 +145,14 @@ class ClusterCreateView(APIView):
 
         # Save the uploaded zip file
         zip_file = request.FILES['zip_file']
-        zip_file_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster_name}_workdir_{zip_file.name}"
+        zip_file_path = f"{WORKDIR_UPLOADS_DIR}/{cluster_name}_workdir_{zip_file.name}"
         default_storage.save(zip_file_path, ContentFile(zip_file.read()))
 
         # Unzip the file and rename the unzipped folder to {cluster_name}_workdir
         unzip_and_rename(zip_file_path, cluster_name)
 
         # Get the path to the unzipped folder
-        unzipped_folder_path = f"{WORK_DIR_UPLOADS_DIR}/{cluster_name}_workdir"
+        unzipped_folder_path = f"{WORKDIR_UPLOADS_DIR}/{cluster_name}_workdir"
         cluster_info['work_dir'] = unzipped_folder_path
 
         def on_process_complete(exit_code):

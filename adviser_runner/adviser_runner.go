@@ -69,24 +69,19 @@ func runCommand(ctx context.Context, command string) (ExitStatus, ExitMessage, e
 	var wg sync.WaitGroup
 
 	// Function to process output from a reader
-	processOutput := func(reader io.Reader, streamName string) {
+	processOutput := func(reader io.Reader) {
 		defer wg.Done()
 		scanner := bufio.NewScanner(reader)
 		for scanner.Scan() {
 			line := scanner.Text()
 			fmt.Println(line) // Echo the output to stdout
 		}
-
-		// note we are returning from this anonymous func() with no return codes here
-		if err := scanner.Err(); err != nil {
-			fmt.Errorf("AdviserRunner::Error: Reading %s of User Job Command: %v", streamName, err)
-		}
 	}
 
 	// Start processing both stdout and stderr concurrently
 	wg.Add(2)
-	go processOutput(stdout, "stdout")
-	go processOutput(stderr, "stderr")
+	go processOutput(stdout)
+	go processOutput(stderr)
 
 	// Wait for both streams to be processed
 	wg.Wait()
@@ -136,7 +131,7 @@ func main() {
 	}
 
 	if eStat != AdvrunSuccess {
-		fmt.Printf("AdviserRunner::Error: %v %w\n", eMsg, err)
+		fmt.Printf("AdviserRunner::Error: %v %v\n", eMsg, err)
 		os.Exit(1)
 	}
 }

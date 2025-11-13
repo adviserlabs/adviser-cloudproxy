@@ -3,7 +3,7 @@
 This does the heavy lifting for cluster and job creations/deletions for a
 thin client.
 
-## Stage/Dev Environmnet Setup Instructions
+## Stage/Dev Environment Setup Instructions
 
 ### .env File
 
@@ -50,22 +50,7 @@ For future migrations after modifying `api/models.py`:
 ### Run server Development
 
 ```bash
-./start_server.sh dev
-```
-
-### Run server Production
-
-```bash
-cd adviser-cloudproxy
-git pull    # ensure running latest code
-```
-
-Add .env file. This is chock full of secrets, so get the real thing from an authoritative person.
-
-Start server with logs into acp.log:
-
-```bash
-./start_server.sh prod
+./start_server.sh
 ```
 
 ## Project Structure Overview

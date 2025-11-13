@@ -42,14 +42,14 @@ class AdviserRunSerializer(serializers.Serializer):
         help_text="Path to mount data"
     )
 
-    setup = serializers.CharField(
-            required=False,
-            help_text="Setup command(s) to initialise the cluster before running the Run Job"
+    setup = serializers.CharField( # DEPRECATED
+        required=False,
+        help_text="Setup command(s) to initialize the cluster before running the Run Job"
     )
 
     zip_file = serializers.FileField(
-            required=False,
-            help_text="Contains a ZIP file of the working directory including simulation code and data from user's local machine. Required when creating new clusters."
+        required=False,
+        help_text="Contains a ZIP file of the working directory including simulation code and data from user's local machine. Required when creating new clusters."
     )
 
     nodeos_image_id = serializers.CharField(
@@ -94,8 +94,6 @@ class AdviserRunSerializer(serializers.Serializer):
             attrs['work_dir'] = ""
         if "mount" not in attrs:
             attrs['mount'] = ""
-        if "setup" not in attrs:
-            attrs['setup'] = ""
 
         # If no cluster_id is provided, cloud, region, and instance_type are required
         if not attrs.get('cluster_id'):
