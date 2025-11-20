@@ -154,7 +154,7 @@ class RunView(APIView):
 
             task = sky.Task(setup=setup, run=run, envs=envs, workdir=workdir, num_nodes=cluster.num_nodes)
             if is_temporary:
-                store_type = sky.StoreType.AZURE if cluster.cloud == 'azure' else sky.StoreType.S3
+                store_type = sky.StoreType.AZURE if cluster.cloud == "azure" else sky.StoreType.S3
                 task = task.set_storage_mounts({adviser_output_mount: sky.Storage(name=cluster.name, stores=[store_type])})
                 task = task.set_resources(sky.Resources(
                     cloud=sky.Azure() if cluster.cloud == 'azure' else sky.AWS(),

@@ -33,7 +33,7 @@ class SkyPilotIO(io.TextIOBase):
                 return ""
 
             # Filter SkyPilot log prefix
-            line = re.sub(r"^(DEBUG|INFO) \d\d-\d\d \d\d:\d\d:\d\d [a-z_]+\.py:\d+] ", "", line)
+            line = re.sub(r"^(D|I) \d\d-\d\d \d\d:\d\d:\d\d [a-z_]+\.py:\d+] ", "", line)
 
             should_print = True
             for substring in denylist:
