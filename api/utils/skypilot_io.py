@@ -35,6 +35,9 @@ class SkyPilotIO(io.TextIOBase):
             # Filter SkyPilot log prefix
             line = re.sub(r"^(D|I) \d\d-\d\d \d\d:\d\d:\d\d [a-z_]+\.py:\d+] ", "", line)
 
+            # Filter SkyPilot job ID
+            line = re.sub(r"Job submitted, ID: \d+", "Job submitted.", line)
+
             should_print = True
             for substring in denylist:
                 if substring in line:
