@@ -232,7 +232,7 @@ def stream(envs: dict[str, str], task: sky.Task, cluster: Cluster, output_stream
                 symbol = "!"
                 status = ClusterStatus.DELETED
 
-            _ = output_stream.write(f"{symbol} Adviser cluster status: {status}\n")
+            _ = output_stream.write(f"{symbol} Adviser cluster: {status}\n")
     except Exception as e:
         _ = output_stream.write(f"Error while streaming output: {e}")
         status = ClusterStatus.DELETED
