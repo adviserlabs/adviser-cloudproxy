@@ -45,6 +45,7 @@ class RunView(APIView):
             registry_username = serializer.validated_data.get("registry_username")
             registry_password = serializer.validated_data.get("registry_password")
             run = serializer.validated_data.get("run")
+            setup = serializer.validated_data.get("setup")
 
             required = Cluster(
                 stores=serializer.validated_data.get("stores"),
@@ -57,7 +58,6 @@ class RunView(APIView):
             )
 
             is_temporary = False
-            setup = None
 
             if cluster_id:
                 # Verify that the cluster exists
@@ -107,6 +107,9 @@ class RunView(APIView):
 
                     setup_list = []
 
+                    if setup:
+                        setup_list.append(setup)
+
                     if container:
                         setup_list.append(get_container_setup(cluster.container_image_uri, registry_username, registry_password))
 
@@ -146,7 +149,13 @@ class RunView(APIView):
                 return Response({"error": f"Output directory {output} already exists in workdir"}, status=status.HTTP_400_BAD_REQUEST)
 
             adviser_output_mount = "/mnt/adviser_output"
-            run = join_commands([f"sudo mkdir -p {adviser_output_mount}/{job.id} && rm -f {output} && ln -s {adviser_output_mount}/{job.id} {output}", run])
+
+            run_list = [f"sudo mkdir -p {adviser_output_mount}/{job.id} && rm -f {output} && ln -s {adviser_output_mount}/{job.id} {output}"]
+            if not is_temporary and setup:
+                run_list.append(setup)
+            if run:
+                run_list.append(run)
+            run = join_commands(run_list)
 
             run = wrap_command_with_adviser_runner(run)
             if container:

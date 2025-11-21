@@ -42,7 +42,7 @@ class AdviserRunSerializer(serializers.Serializer):
         help_text="Path to mount data"
     )
 
-    setup = serializers.CharField( # DEPRECATED
+    setup = serializers.CharField(
         required=False,
         help_text="Setup command(s) to initialize the cluster before running the Run Job"
     )
