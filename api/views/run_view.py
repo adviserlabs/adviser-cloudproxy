@@ -186,11 +186,7 @@ class RunView(APIView):
             def inspect_callback(line):
                 inspect_adviser_runner_messages(line, str(job.id))
 
-            response = StreamingHttpResponse(streaming_content(output_stream, inspect_callback), content_type='text/plain')
-            # Prevent proxy/nginx buffering and timeouts
-            response['Cache-Control'] = 'no-cache, no-transform'
-            response['X-Accel-Buffering'] = 'no'
-            return response
+            return StreamingHttpResponse(streaming_content(output_stream, inspect_callback), content_type='text/plain')
         except Exception as e:
             logger.error(f"Internal Server Error: {e}")
             return Response(status=status.HTTP_500_INTERNAL_SERVER_ERROR)
