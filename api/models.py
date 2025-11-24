@@ -25,21 +25,18 @@ class PrismaMigrations(models.Model):
 
 
 class Cluster(models.Model):
-    name = models.CharField(max_length=256)
-    cloud = models.CharField(max_length=191)
-    setup = models.CharField(max_length=191, blank=True, null=True) # DEPRECATED
+    name = models.CharField(max_length=255)
+    cloud = models.CharField(max_length=255)
     status = models.CharField(max_length=7)
     org_id = models.IntegerField()
-    work_dir = models.CharField(max_length=191) # DEPRECATED
-    instance_type = models.CharField(max_length=256)
-    region = models.CharField(max_length=256)
-    user_id = models.CharField(max_length=191)
+    instance_type = models.CharField(max_length=255)
+    region = models.CharField(max_length=255)
+    user_id = models.CharField(max_length=255)
     created_at = models.DateTimeField()
     deleted_at = models.DateTimeField(blank=True, null=True)
-    instance_count = models.IntegerField(blank=True, null=True) # DEPRECATED
-    nodeos_image_id = models.CharField(max_length=256, blank=True, null=True)
+    nodeos_image_id = models.CharField(max_length=255, blank=True, null=True)
     short_name = models.CharField(max_length=24, blank=True, null=True, help_text='Short name for cluster (max 24 UTF-8 characters)')
-    stores = models.CharField(max_length=2048, blank=True, null=True)
+    stores = models.TextField(blank=True, null=True)
     num_nodes = models.IntegerField(blank=True, null=True)
     container_image_uri = models.CharField(max_length=255, blank=True, null=True)
 
@@ -76,18 +73,14 @@ class Job(models.Model):
 
     user = models.ForeignKey('User', models.DO_NOTHING)
     status = models.CharField(max_length=24, default='PENDING', help_text='Valid values: PENDING, TRANSFER, DEPLOYED, STARTED, RUNNING, IDLE, SUCCESS, FAIL')
-    work_dir = models.CharField(max_length=191)
-    run = models.CharField(max_length=191)
-    setup = models.CharField(max_length=191, blank=True, null=True) # DEPRECATED
-    mount = models.CharField(max_length=191, blank=True, null=True) # DEPRECATED
+    work_dir = models.CharField(max_length=255)
+    run = models.TextField()
     created_at = models.DateTimeField()
     completed_at = models.DateTimeField(blank=True, null=True)
-    cloud = models.CharField(max_length=191)
-    azure_storage_account = models.CharField(max_length=191, blank=True, null=True)
-    azure_storage_resource_group = models.CharField(max_length=191, blank=True, null=True)
+    cloud = models.CharField(max_length=255)
+    azure_storage_account = models.CharField(max_length=255, blank=True, null=True)
+    azure_storage_resource_group = models.CharField(max_length=255, blank=True, null=True)
     cluster = models.ForeignKey(Cluster, models.DO_NOTHING)
-    bucket_name = models.CharField(max_length=191, blank=True, null=True) # DEPRECATED
-    container_image_uri = models.CharField(max_length=256, blank=True, null=True, help_text='Container image URI (e.g., "docker.io/ubuntu:22.04"). If set, job will run in a container.') # DEPRECATED
 
     class Meta:
         managed = True
@@ -95,18 +88,18 @@ class Job(models.Model):
 
 
 class Organization(models.Model):
-    name = models.CharField(max_length=256)
+    name = models.CharField(max_length=255)
     status = models.CharField(max_length=8)
-    admin_email = models.CharField(unique=True, max_length=256)
-    aws_account_id = models.CharField(unique=False, max_length=256, blank=True, null=True)
-    aws_account_req_id = models.CharField(unique=False, max_length=256, blank=True, null=True)
-    stripe_customer_id = models.CharField(unique=True, max_length=256, blank=True, null=True)
-    azure_application_id = models.CharField(unique=False, max_length=256, blank=True, null=True)
-    azure_client_secret = models.CharField(unique=False, max_length=256, blank=True, null=True)
-    azure_role_assignment_id = models.CharField(unique=False, max_length=256, blank=True, null=True)
-    azure_service_principal_id = models.CharField(unique=False, max_length=256, blank=True, null=True)
-    azure_subscription_id = models.CharField(unique=False, max_length=256, blank=True, null=True)
-    azure_subscription_req_id = models.CharField(unique=False, max_length=256, blank=True, null=True)
+    admin_email = models.CharField(unique=True, max_length=255)
+    aws_account_id = models.CharField(unique=False, max_length=255, blank=True, null=True)
+    aws_account_req_id = models.CharField(unique=False, max_length=255, blank=True, null=True)
+    stripe_customer_id = models.CharField(unique=True, max_length=255, blank=True, null=True)
+    azure_application_id = models.CharField(unique=False, max_length=255, blank=True, null=True)
+    azure_client_secret = models.CharField(unique=False, max_length=255, blank=True, null=True)
+    azure_role_assignment_id = models.CharField(unique=False, max_length=255, blank=True, null=True)
+    azure_service_principal_id = models.CharField(unique=False, max_length=255, blank=True, null=True)
+    azure_subscription_id = models.CharField(unique=False, max_length=255, blank=True, null=True)
+    azure_subscription_req_id = models.CharField(unique=False, max_length=255, blank=True, null=True)
     # Payment bypass for organizations with separate billing arrangements (e.g., enterprise pilots)
     bypass_payment_validation = models.BooleanField(default=False, help_text="Disable payment validation for organizations with separate billing arrangements")
 
@@ -116,13 +109,13 @@ class Organization(models.Model):
 
 
 class User(models.Model):
-    id = models.CharField(primary_key=True, max_length=256)
-    email = models.CharField(unique=True, max_length=256)
+    id = models.CharField(primary_key=True, max_length=255)
+    email = models.CharField(unique=True, max_length=255)
     roles = models.JSONField()
     org = models.ForeignKey(Organization, models.DO_NOTHING)
-    name = models.CharField(max_length=256)
+    name = models.CharField(max_length=255)
     status = models.CharField(max_length=8)
-    aws_user_id = models.CharField(unique=True, max_length=256, blank=True, null=True) # DEPRECATED
+    aws_user_id = models.CharField(unique=True, max_length=255, blank=True, null=True)
 
     class Meta:
         managed = True
@@ -131,7 +124,7 @@ class User(models.Model):
 
 class Store(models.Model):
     name = models.CharField(primary_key=True, max_length=255)
-    url = models.URLField(max_length=2048)
+    url = models.URLField()
     org_id = models.IntegerField()
     aws_access_key_id = models.CharField(max_length=255, blank=True, null=True)
     azure_client_id = models.CharField(max_length=255, blank=True, null=True)
