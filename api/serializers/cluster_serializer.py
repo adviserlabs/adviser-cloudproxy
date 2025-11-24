@@ -7,8 +7,6 @@ class ClusterSerializer(serializers.Serializer):
     cloud = serializers.CharField()
     org_id = serializers.IntegerField(read_only=True)
     status = serializers.CharField(required=False)
-    work_dir = serializers.CharField()
-    setup = serializers.CharField(required=False, allow_null=True)
     user_id = serializers.CharField(read_only=True)
     instance_type = serializers.CharField()
     region = serializers.CharField()

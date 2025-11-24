@@ -156,8 +156,6 @@ class ClusterService:
                     "cloud": cluster.cloud,
                     "org_id": cluster.org_id,
                     "status": cluster.status,
-                    "work_dir": cluster.work_dir,
-                    "setup": cluster.setup,
                     "user_id": cluster.user_id,
                     "instance_type": cluster.instance_type,
                     "region": cluster.region,
