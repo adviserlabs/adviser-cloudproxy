@@ -48,18 +48,14 @@ class JobService:
                 "status": job.status,
                 "work_dir": job.work_dir,
                 "run": job.run,
-                "setup": job.setup,
-                "mount": job.mount,
                 "cloud": job.cloud,
                 "created_at": job.created_at.isoformat() if job.created_at else None,
                 "completed_at": job.completed_at.isoformat() if job.completed_at else None,
                 "azure_storage_account": job.azure_storage_account,
                 "azure_storage_resource_group": job.azure_storage_resource_group,
                 "cluster_id": job.cluster_id,
-                "bucket_name": job.bucket_name,
                 "region": job.cluster.region if job.cluster else None,
                 "cluster_name": job.cluster.name if job.cluster else None,
-                "container_image_uri": job.container_image_uri
             }
 
             return job_dict
@@ -130,20 +126,6 @@ class JobService:
         except Exception as e:
             raise Exception(f"Error updating job status: {str(e)}")
 
-    def update_job_bucket_name(self, job_id, bucket_name):
-        """Update job bucket name in the database"""
-        try:
-            # Get the job and update bucket name
-            job = Job.objects.get(id=job_id)
-            job.bucket_name = bucket_name
-            job.save()
-            return True
-
-        except Job.DoesNotExist:
-            raise Exception(f"Job not found with ID: {job_id}")
-        except Exception as e:
-            raise Exception(f"Error updating job bucket name: {str(e)}")
-
     def update_job_workdir(self, job_id, workdir):
         """Update job work directory in the database"""
         try:
@@ -213,15 +195,12 @@ class JobService:
                     "status": job.status,
                     "work_dir": job.work_dir,
                     "run": job.run,
-                    "setup": job.setup,
-                    "mount": job.mount,
                     "cloud": job.cloud,
                     "created_at": job.created_at.isoformat() if job.created_at else None,
                     "completed_at": job.completed_at.isoformat() if job.completed_at else None,
                     "azure_storage_account": job.azure_storage_account,
                     "azure_storage_resource_group": job.azure_storage_resource_group,
                     "cluster_id": job.cluster_id,
-                    "bucket_name": job.bucket_name,
                     "region": job.cluster.region if job.cluster else None,
                     "cluster_name": job.cluster.name if job.cluster else None,
                 }
@@ -245,18 +224,14 @@ class JobService:
                 "status": job.status,
                 "work_dir": job.work_dir,
                 "run": job.run,
-                "setup": job.setup,
-                "mount": job.mount,
                 "cloud": job.cloud,
                 "created_at": job.created_at.isoformat() if job.created_at else None,
                 "completed_at": job.completed_at.isoformat() if job.completed_at else None,
                 "azure_storage_account": job.azure_storage_account,
                 "azure_storage_resource_group": job.azure_storage_resource_group,
                 "cluster_id": job.cluster.id,
-                "bucket_name": job.bucket_name,
                 "region": job.cluster.region if job.cluster else None,
                 "cluster_name": job.cluster.name if job.cluster else None,
-                "container_image_uri": job.container_image_uri
             }
 
             return job_dict
