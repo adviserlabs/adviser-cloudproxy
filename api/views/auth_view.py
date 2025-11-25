@@ -143,7 +143,6 @@ class LoginView(APIView):
             logger.debug("Auth0 response received", auth0_status_code=response.status_code)
 
             if response.status_code != 200:
-                logger.error("Auth0 authentication failed", auth0_status_code=response.status_code)
                 logger.debug("Auth0 error response", auth0_error_response=response.text)
 
                 if response.status_code == 403:
@@ -153,6 +152,7 @@ class LoginView(APIView):
                 elif response.status_code == 429:
                     return Response({"error": "Too many login attempts. Please try again later."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
                 else:
+                    logger.error("Authentication service unavailable", auth0_status_code=response.status_code)
                     return Response({"error": "Authentication service unavailable"}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
             logger.debug("Auth0 authentication successful")
