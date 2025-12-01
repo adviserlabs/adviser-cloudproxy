@@ -6,13 +6,6 @@ from typing_extensions import override
 
 
 denylist = [
-    # Hide optimizer output while there's nothing to optimize
-    "Estimated cost:",
-    "Considered resources",
-    "--------------------",
-    "INFRA",
-    "AWS (",
-    "Azure (",
     # Hide references to SkyPilot logs
     "View logs:",
 ]
