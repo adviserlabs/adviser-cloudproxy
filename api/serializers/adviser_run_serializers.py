@@ -104,9 +104,10 @@ class AdviserRunSerializer(serializers.Serializer):
                     f"When no cluster_id is provided, these fields are required: {', '.join(missing_fields)}"
                 )
 
-        registry_params = [attrs.get('container_image_uri'), attrs.get('registry_username'), attrs.get('registry_password')]
-        if any(registry_params) and not all(registry_params):
-            raise serializers.ValidationError("Must pass all three registry parameters")
+        container_image_uri = attrs.get('container_image_uri')
+        registry_params = [container_image_uri, attrs.get('registry_username'), attrs.get('registry_password')]
+        if not (registry_params == [container_image_uri, None, None] or all(registry_params)):
+            raise serializers.ValidationError("Must pass a container URI or all three registry parameters")
 
         return attrs
 

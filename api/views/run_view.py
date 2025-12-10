@@ -110,7 +110,7 @@ class RunView(APIView):
                     if setup:
                         setup_list.append(setup)
 
-                    if container:
+                    if cluster.container_image_uri and registry_username and registry_password:
                         setup_list.append(get_container_setup(cluster.container_image_uri, registry_username, registry_password))
 
                     if cluster.stores:
@@ -158,7 +158,7 @@ class RunView(APIView):
             run = join_commands(run_list)
 
             run = wrap_command_with_adviser_runner(run)
-            if container:
+            if container or cluster.container_image_uri:
                 run = wrap_run_with_container(logger, workdir, cluster.container_image_uri, run)
 
             task = sky.Task(setup=setup, run=run, envs=envs, workdir=workdir, num_nodes=cluster.num_nodes)
