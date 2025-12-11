@@ -26,7 +26,7 @@ class SkyPilotIO(io.TextIOBase):
                 return ""
 
             # Filter SkyPilot log prefix
-            line = re.sub(r"^(D|I) \d\d-\d\d \d\d:\d\d:\d\d [a-z_]+\.py:\d+] ", "", line)
+            line = re.sub(r"^(D|E|I) \d\d-\d\d \d\d:\d\d:\d\d [a-z_]+\.py:\d+] ", "", line)
 
             # Filter SkyPilot job ID
             line = re.sub(r"Job submitted, ID: \d+", "Job submitted.", line)
