@@ -46,6 +46,7 @@ class RunView(APIView):
             registry_password = serializer.validated_data.get("registry_password")
             run = serializer.validated_data.get("run")
             setup = serializer.validated_data.get("setup")
+            container_image_uri = serializer.validated_data.get("container_image_uri")
 
             required = Cluster(
                 stores=serializer.validated_data.get("stores"),
@@ -54,7 +55,6 @@ class RunView(APIView):
                 instance_type=serializer.validated_data.get("instance_type"),
                 region=serializer.validated_data.get("region"),
                 nodeos_image_id=serializer.validated_data.get("nodeos_image_id"),
-                container_image_uri=serializer.validated_data.get("container_image_uri"),
             )
 
             is_temporary = False
@@ -98,7 +98,6 @@ class RunView(APIView):
                         instance_type=required.instance_type,
                         region=required.region,
                         nodeos_image_id=required.nodeos_image_id,
-                        container_image_uri=required.container_image_uri,
                     )
 
                     cluster.name = f'adviser-org-{org.id}-clst-{cluster.id}'
@@ -110,7 +109,7 @@ class RunView(APIView):
                     if setup:
                         setup_list.append(setup)
 
-                    if cluster.container_image_uri and registry_username and registry_password:
+                    if container_image_uri and registry_username and registry_password:
                         setup_list.append(get_container_setup(cluster.container_image_uri, registry_username, registry_password))
 
                     if cluster.stores:
@@ -158,8 +157,8 @@ class RunView(APIView):
             run = join_commands(run_list)
 
             run = wrap_command_with_adviser_runner(run)
-            if container or cluster.container_image_uri:
-                run = wrap_run_with_container(logger, workdir, cluster.container_image_uri, run)
+            if container or container_image_uri:
+                run = wrap_run_with_container(logger, workdir, container_image_uri, run)
 
             task = sky.Task(setup=setup, run=run, envs=envs, workdir=workdir, num_nodes=cluster.num_nodes)
             if is_temporary:
@@ -191,7 +190,7 @@ class RunView(APIView):
             logger.error(f"Internal Server Error: {e}")
             return Response(status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-def wrap_run_with_container(logger: StructuredLogger, workdir: str, container_image_uri: str, run: str) -> str:
+def wrap_run_with_container(logger: StructuredLogger, workdir: str, container_image_uri: str | None, run: str) -> str:
     if not container_image_uri:
         container_image_uri = "docker.io/ubuntu:22.04"
 

@@ -46,10 +46,8 @@ class Cluster(models.Model):
 
     # Only use a cluster to run a job if it is a superset of the required cluster
     def issuperset(self, required: Self) -> tuple[bool, str]:
-        message = f"Cluster {self.name} has %s=%s but %s is required"
+        message = f"Cluster {self.name} has {{}}={{}} but {{}} is required"
 
-        if required.container_image_uri and self.container_image_uri != required.container_image_uri:
-            return False, message.format("container_image_uri", self.container_image_uri, required.container_image_uri)
         if required.stores and not set(str(self.stores).split(",")).issuperset(set(str(required.stores).split(","))):
             return False, message.format("stores", self.stores, required.stores)
         if required.num_nodes and self.num_nodes < required.num_nodes:
