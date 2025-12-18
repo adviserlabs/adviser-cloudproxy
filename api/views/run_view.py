@@ -144,12 +144,9 @@ class RunView(APIView):
             logger.context(job_id=job.id)
 
             output = "adviser_output"
-            if os.path.exists(f"{workdir}/{output}"):
-                return Response({"error": f"Output directory {output} already exists in workdir"}, status=status.HTTP_400_BAD_REQUEST)
-
             adviser_output_mount = "/mnt/adviser_output"
 
-            run_list = [f"sudo mkdir -p {adviser_output_mount}/{job.id} && rm -f {output} && ln -s {adviser_output_mount}/{job.id} {output}"]
+            run_list = [f"sudo mkdir -m 777 -p {adviser_output_mount}/{job.id} && rm -f {output} && ln -s {adviser_output_mount}/{job.id} {output}"]
             if not is_temporary and setup:
                 run_list.append(setup)
             if run:
@@ -158,7 +155,7 @@ class RunView(APIView):
 
             run = wrap_command_with_adviser_runner(run)
             if container or container_image_uri:
-                run = wrap_run_with_container(logger, workdir, container_image_uri, run)
+                run = wrap_run_with_container(logger, workdir, adviser_output_mount, container_image_uri, run)
 
             task = sky.Task(setup=setup, run=run, envs=envs, workdir=workdir, num_nodes=cluster.num_nodes)
             if is_temporary:
@@ -190,12 +187,12 @@ class RunView(APIView):
             logger.error(f"Internal Server Error: {e}")
             return Response(status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-def wrap_run_with_container(logger: StructuredLogger, workdir: str, container_image_uri: str | None, run: str) -> str:
+def wrap_run_with_container(logger: StructuredLogger, workdir: str, adviser_output_mount: str, container_image_uri: str | None, run: str) -> str:
     if not container_image_uri:
         container_image_uri = "docker.io/ubuntu:22.04"
 
     container_workdir = workdir if workdir.startswith("/") else f"/{workdir}"
-    containerized_run = f"docker run --rm -v $(pwd):{container_workdir} -w {container_workdir} {container_image_uri} /bin/bash -c \"{run}\""
+    containerized_run = f"docker run --rm -v $(pwd):{container_workdir} -v {adviser_output_mount}:{adviser_output_mount} -w {container_workdir} {container_image_uri} /bin/bash -c \"{run}\""
     logger.info("Container mode enabled", container_image_uri=container_image_uri, original_run=run, container_workdir=container_workdir, containerized_run=containerized_run)
 
     return containerized_run

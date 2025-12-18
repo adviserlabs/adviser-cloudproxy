@@ -111,10 +111,6 @@ class ClusterView(APIView):
             unzip_and_rename(zip_file.read(), cluster.name)
             workdir = f"{WORKDIR_UPLOADS_DIR}/{cluster.name}_workdir"
 
-            output = "adviser_output"
-            if os.path.exists(f"{workdir}/{output}"):
-                return Response({"error": f"Output directory {output} already exists in workdir"}, status=status.HTTP_400_BAD_REQUEST)
-
             adviser_output_mount = "/mnt/adviser_output"
             store_type = sky.StoreType.AZURE if cluster.cloud == 'azure' else sky.StoreType.S3
 
