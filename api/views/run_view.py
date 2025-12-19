@@ -200,7 +200,7 @@ def wrap_run_with_container(logger: StructuredLogger, workdir: str, adviser_outp
 
     return containerized_run
 
-def get_accelerators(instance_type: str) -> dict[str, int | float]:
+def get_accelerators(instance_type: str) -> dict[str, int | float] | None:
     if instance_type == "g4dn.xlarge":
         return {"T4": 1}
 
@@ -210,7 +210,7 @@ def get_accelerators(instance_type: str) -> dict[str, int | float]:
     if instance_type == "g4dn.12xlarge":
         return {"T4": 4}
 
-    return {}
+    return None
 
 def stream(envs: dict[str, str], task: sky.Task, cluster: Cluster, is_temporary: bool, output_stream: SkyPilotIO, job: Job):
     try:
