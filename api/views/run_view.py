@@ -164,9 +164,12 @@ class RunView(APIView):
                 task = task.set_resources(sky.Resources(
                     cloud=sky.Azure() if cluster.cloud == 'azure' else sky.AWS(),
                     instance_type=cluster.instance_type,
+                    accelerators=get_accelerators(cluster.instance_type),
                     region=cluster.region,
                     image_id=cluster.nodeos_image_id,
                 ))
+            else:
+                task = task.set_resources(sky.Resources(accelerators=get_accelerators(cluster.instance_type)))
 
             output_stream = SkyPilotIO()
             if is_temporary:
@@ -196,6 +199,18 @@ def wrap_run_with_container(logger: StructuredLogger, workdir: str, adviser_outp
     logger.info("Container mode enabled", container_image_uri=container_image_uri, original_run=run, container_workdir=container_workdir, containerized_run=containerized_run)
 
     return containerized_run
+
+def get_accelerators(instance_type: str) -> dict[str, int | float]:
+    if instance_type == "g4dn.xlarge":
+        return {"T4": 1}
+
+    if instance_type == "g5.xlarge":
+        return {"A100": 1}
+
+    if instance_type == "g4dn.12xlarge":
+        return {"T4": 4}
+
+    return {}
 
 def stream(envs: dict[str, str], task: sky.Task, cluster: Cluster, is_temporary: bool, output_stream: SkyPilotIO, job: Job):
     try:
