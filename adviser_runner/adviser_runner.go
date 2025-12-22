@@ -113,6 +113,14 @@ func main() {
 	_ = os.Setenv("ADVISER_NUM_NODES", os.Getenv("SKYPILOT_NUM_NODES"))
 	_ = os.Setenv("ADVISER_NUM_GPUS_PER_NODE", os.Getenv("SKYPILOT_NUM_GPUS_PER_NODE"))
 
+	if iface := getIface(); iface != "" {
+		// Pin OpenMPI to the right NIC & disable IPv6 (eliminate need for --mca flags)
+		_ = os.Setenv("OMPI_MCA_btl", "tcp,self")
+		_ = os.Setenv("OMPI_MCA_btl_tcp_if_include", iface)
+		_ = os.Setenv("OMPI_MCA_oob_tcp_if_include", iface)
+		_ = os.Setenv("OMPI_MCA_oob_tcp_disable_family", "ipv6")
+	}
+
 	// Join arguments to handle commands with spaces and metacharacters
 	command := strings.Join(os.Args[1:], " ")
 
@@ -134,4 +142,21 @@ func main() {
 		fmt.Printf("AdviserRunner::Error: %v %v\n", eMsg, err)
 		os.Exit(1)
 	}
+}
+
+// Pick the default-route IPv4 interface (usually eth0 on AWS)
+func getIface() string {
+	output, err := exec.Command("sh", "-c", "ip -o -4 route show to default").Output()
+	if err != nil {
+		fmt.Printf("AdviserRunner::Warning: Failed to detect network interface: %v\n", err)
+		return ""
+	}
+
+	x := strings.Split(string(output), " ")
+	if len(x) < 5 {
+		fmt.Printf("AdviserRunner::Warning: Failed to parse network interface: %v\n", string(output))
+		return ""
+	}
+
+	return x[4]
 }
