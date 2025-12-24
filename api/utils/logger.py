@@ -474,8 +474,7 @@ def inspect_adviser_runner_messages(line: str, job_id: Optional[str] = None) -> 
     if general_match:
         message = general_match.group(1)
 
-        logger.debug("AdviserRunner message detected",
-                    message=message,
+        logger.debug(f"AdviserRunner message detected: {message}",
                     job_id=job_id,
                     operation="stream_inspection")
 
