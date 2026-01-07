@@ -171,18 +171,14 @@ class ClusterView(APIView):
                 logger.debug(f"Cluster {id} not found")
                 return Response(status=status.HTTP_404_NOT_FOUND)
 
-            try:
-                with transaction.atomic():
-                    # First, update the cluster status to 'DELETED' to prevent race conditions
-                    cluster_service.update_cluster_status(id, ClusterStatus.DELETED)
-                    logger.debug("Cluster status updated to DELETED")
-
-                    # Then kill all jobs associated with this cluster
-                    killed_jobs_count = job_service.kill_jobs_for_cluster(logger, id)
-                    logger.debug("Jobs killed for deleted cluster", killed_jobs_count=killed_jobs_count)
-            except Exception as e:
+            with transaction.atomic():
+                # First, update the cluster status to 'DELETED' to prevent race conditions
                 cluster_service.update_cluster_status(id, ClusterStatus.DELETED)
-                logger.debug("Fallback: Cluster status updated to DELETED after cleanup error", error=e)
+                logger.debug("Cluster status updated to DELETED")
+
+                # Then kill all jobs associated with this cluster
+                killed_jobs_count = job_service.kill_jobs_for_cluster(logger, id)
+                logger.debug("Jobs killed for deleted cluster", killed_jobs_count=killed_jobs_count)
         except Exception as e:
             logger.error("Internal Server Error", error=e)
             return Response(status=status.HTTP_500_INTERNAL_SERVER_ERROR)
