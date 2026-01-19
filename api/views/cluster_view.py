@@ -67,6 +67,7 @@ class ClusterView(APIView):
             instance_type = serializer.validated_data.get("instance_type")
             region = serializer.validated_data.get("region")
             image_id = serializer.validated_data.get("image_id")
+            short_name = serializer.validated_data.get("short_name")
 
             cluster = Cluster.objects.create(
                 org_id=org.id,
@@ -83,7 +84,7 @@ class ClusterView(APIView):
             )
 
             cluster.name = f'adviser-org-{cluster.org_id}-clst-{cluster.id}'
-            cluster.short_name = generate_name(cluster.id)
+            cluster.short_name = short_name if short_name else generate_name(cluster.id)
             cluster.save()
 
             setup_list = []
