@@ -205,7 +205,7 @@ def get_accelerators(instance_type: str) -> dict[str, int | float] | None:
         return {"T4": 1}
 
     if instance_type == "g5.xlarge":
-        return {"A100": 1}
+        return {"A10G": 1}
 
     if instance_type == "g4dn.12xlarge":
         return {"T4": 4}
