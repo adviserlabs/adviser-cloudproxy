@@ -13,7 +13,7 @@ from api.services import cluster_service
 from api.services.cluster_service import get_envs
 from api.utils import get_org_from_request, get_user_from_request
 from api.utils.constants import WORKDIR_UPLOADS_DIR
-from api.utils.file_utils import copy_adviser_runner_binary, unzip_and_rename, wrap_command_with_adviser_runner
+from api.utils.file_utils import copy_adviser_runner_binaries, unzip_and_rename, wrap_command_with_adviser_runner
 from api.utils.logger import StructuredLogger, get_structured_logger, inspect_adviser_runner_messages
 from api.utils.name_generator import generate_name
 from api.utils.setup import get_container_setup, get_store_setup, join_commands
@@ -129,7 +129,7 @@ class RunView(APIView):
             unzip_and_rename(zip_file.read(), cluster.name)
             workdir = f"{WORKDIR_UPLOADS_DIR}/{cluster.name}_workdir"
 
-            if not copy_adviser_runner_binary(workdir):
+            if not copy_adviser_runner_binaries(workdir):
                 return Response({"error": "Failed to copy adviser_runner binary"}, status=status.HTTP_400_BAD_REQUEST)
 
             job = Job.objects.create(
