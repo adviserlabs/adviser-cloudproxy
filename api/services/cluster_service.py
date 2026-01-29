@@ -1,6 +1,5 @@
-from sqlalchemy.orm.decl_api import RegistryType
 from api.models import User, Cluster
-from api.services import aws_service, azure_service
+from api.services import azure_service
 from api.utils.logger import StructuredLogger
 from api.utils.name_generator import generate_name
 from api.utils.status_constants import validate_cluster_status
