@@ -212,10 +212,13 @@ def get_accelerators(instance_type: str) -> dict[str, int | float] | None:
 
     return None
 
+env_lock = threading.Lock()
+
 def stream(envs: dict[str, str], task: sky.Task, cluster: Cluster, is_temporary: bool, output_stream: SkyPilotIO, job: Job):
     try:
-        # AWS or Azure credentials must be set for the thread and the task
-        os.environ.update(**envs)
+        # AWS or Azure credentials must be set for the thread
+        with env_lock:
+            os.environ.update(**envs)
 
         request_id = sky.launch(task, cluster.name, down=True) if is_temporary else sky.exec(task, cluster.name)
         job_id, handle = sky.stream_and_get(request_id, output_stream=output_stream)
