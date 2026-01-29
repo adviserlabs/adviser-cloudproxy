@@ -146,7 +146,7 @@ class RunView(APIView):
             output = "adviser_output"
             adviser_output_mount = "/mnt/adviser_output"
 
-            run_list = [f"sudo mkdir -m 777 -p {adviser_output_mount}/{job.id} && rm -f {output} && ln -s {adviser_output_mount}/{job.id} {output}"]
+            run_list = [f"sudo mkdir -m 777 -p {adviser_output_mount}/{job.id} && (rm -f {output} || rm -rf {output}) && ln -s {adviser_output_mount}/{job.id} {output}"]
             if not is_temporary and setup:
                 run_list.append(setup)
             if run:
