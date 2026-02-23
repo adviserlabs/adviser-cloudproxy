@@ -53,6 +53,74 @@ For future migrations after modifying `api/models.py`:
 ./start_server.sh
 ```
 
+## Self-Hosting
+
+To self-host the Adviser Cloud Proxy, follow these steps:
+
+### Prerequisites
+
+- Python 3.9 or higher
+- PostgreSQL database
+- Cloud provider credentials (AWS and/or Azure)
+- Domain name (optional, for production deployment)
+
+### Configuration
+
+1. **Environment Variables**
+
+   Copy the example environment file and configure it:
+   ```bash
+   cp .env.example .env
+   ```
+
+   Key variables to configure:
+   - `DATABASE_URL`: PostgreSQL connection string
+   - `SECRET_KEY`: Django secret key (generate a secure random string)
+   - `ALLOWED_HOSTS`: Comma-separated list of allowed hostnames
+   - `DEBUG`: Set to `False` for production
+   - AWS credentials: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`
+   - Azure credentials: `AZURE_SUBSCRIPTION_ID`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`
+
+2. **Database Setup**
+
+   Create a PostgreSQL database and run migrations:
+   ```bash
+   uv run manage.py migrate
+   ```
+
+### Running in Production
+
+#### Using Gunicorn
+
+```bash
+uv run gunicorn adviser_cloudproxy.wsgi:application --bind 0.0.0.0:8000 --workers 4
+```
+
+#### Using Docker
+
+Build and run the Docker container:
+```bash
+docker build -t adviser-cloudproxy .
+docker run -p 8000:8000 --env-file .env adviser-cloudproxy
+```
+
+### Security Considerations
+
+- Always use HTTPS in production
+- Keep `DEBUG=False` in production
+- Use strong, random `SECRET_KEY`
+- Restrict database access to localhost or trusted networks
+- Regularly update dependencies
+- Configure firewall rules to limit access to necessary ports only
+- Use environment-specific cloud credentials with minimal required permissions
+
+### Monitoring and Logging
+
+- Configure Django logging in `settings.py`
+- Use cloud provider monitoring tools (CloudWatch for AWS, Azure Monitor for Azure)
+- Set up alerts for critical errors and resource usage
+- Monitor database performance and connection pools
+
 ## Project Structure Overview
 
 The project follows Django's standard architecture with a focus on the API
